@@ -120,6 +120,32 @@ enum Keychain {
     /// 다른 앱(예: Claude Code)이 저장한 일반 암호 항목 읽기.
     /// 처음엔 macOS 가 "TouchForge 가 키체인 항목을 사용하려고 합니다" 라고 물어본다.
     static func genericPassword(service: String) -> Data? {
+        if case .found(let data) = lookup(service: service) { return data }
+        return nil
+    }
+
+    enum Lookup {
+        case found(Data)
+        case notFound
+        /// 사용자가 "거부"를 눌렀거나 키체인이 잠겨 있음
+        case denied(OSStatus)
+    }
+
+    /// 이름이 prefix 로 시작하는 키체인 항목들의 서비스 이름 (내용은 읽지 않아서 허락 창이 뜨지 않음)
+    static func services(withPrefix prefix: String) -> [String] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+        ]
+        var items: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &items) == errSecSuccess,
+              let list = items as? [[String: Any]] else { return [] }
+        let names = list.compactMap { $0[kSecAttrService as String] as? String }.filter { $0.hasPrefix(prefix) }
+        return Array(Set(names)).sorted()
+    }
+
+    static func lookup(service: String) -> Lookup {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -128,8 +154,15 @@ enum Keychain {
         ]
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess else { return nil }
-        return item as? Data
+        switch status {
+        case errSecSuccess:
+            if let data = item as? Data { return .found(data) }
+            return .notFound
+        case errSecItemNotFound:
+            return .notFound
+        default:
+            return .denied(status)
+        }
     }
 }
 

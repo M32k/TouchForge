@@ -85,6 +85,67 @@ final class WebSessionManager: NSObject, WKNavigationDelegate {
         }
     }
 
+    /// 사용자가 직접 붙여 넣은 쿠키(이름/값)를 TouchForge 의 웹 저장소에 넣는다
+    static func install(_ pairs: [(name: String, value: String)], for service: WebService) async {
+        let store = dataStore.httpCookieStore
+        let names = Set(pairs.map(\.name))
+        // 예전 로그인 쿠키가 다른 도메인 표기로 남아 있으면 지운다
+        for cookie in await allCookies() where cookie.domain.hasSuffix(service.host) && names.contains(cookie.name) {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                store.delete(cookie) { continuation.resume() }
+            }
+        }
+        for pair in pairs {
+            let properties: [HTTPCookiePropertyKey: Any] = [
+                .name: pair.name,
+                .value: pair.value,
+                .domain: "." + service.host,
+                .path: "/",
+                .secure: "TRUE",
+                .expires: Date().addingTimeInterval(365 * 24 * 3_600),
+            ]
+            guard let cookie = HTTPCookie(properties: properties) else { continue }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                store.setCookie(cookie) { continuation.resume() }
+            }
+        }
+    }
+
+    /// "sk-ant-sid…" 같은 세션 키만 붙여 넣었거나, "a=b; c=d" 형태의 Cookie 헤더 전체를 붙여 넣은 경우 모두 처리
+    static func parsePasted(_ text: String, service: WebService) -> [(name: String, value: String)] {
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.lowercased().hasPrefix("cookie:") {
+            trimmed = String(trimmed.dropFirst("cookie:".count)).trimmingCharacters(in: .whitespaces)
+        }
+        var pairs: [(name: String, value: String)] = []
+        if trimmed.contains("=") {
+            for part in trimmed.split(separator: ";") {
+                let piece = part.trimmingCharacters(in: .whitespaces)
+                guard let equals = piece.firstIndex(of: "=") else { continue }
+                let name = String(piece[..<equals])
+                let value = String(piece[piece.index(after: equals)...])
+                if !name.isEmpty, !value.isEmpty { pairs.append((name, value)) }
+            }
+        } else if service == .claude, trimmed.hasPrefix("sk-ant-") {
+            pairs = [("sessionKey", trimmed)]
+        }
+        return pairs
+    }
+
+    /// 직접 붙여 넣은 세션 키 / Cookie 헤더 설치
+    static func installPasted(_ text: String, for service: WebService) async throws {
+        let pairs = parsePasted(text, service: service)
+        guard pairs.contains(where: { pair in service.sessionCookiePrefixes.contains { pair.name.hasPrefix($0) } }) else {
+            switch service {
+            case .claude:
+                throw UsageError("sessionKey 를 찾지 못했어요. sk-ant-sid 로 시작하는 값이나 Cookie 헤더 전체를 붙여 넣어 주세요")
+            case .chatgpt:
+                throw UsageError("__Secure-next-auth.session-token 쿠키를 찾지 못했어요. Cookie 헤더 전체를 붙여 넣어 주세요")
+            }
+        }
+        await install(pairs, for: service)
+    }
+
     static func logout(_ service: WebService) async {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let records: [WKWebsiteDataRecord] = await withCheckedContinuation { continuation in
@@ -185,16 +246,21 @@ final class WebSessionManager: NSObject, WKNavigationDelegate {
 }
 
 /// 공식 로그인 페이지를 띄우는 창. 로그인 쿠키가 생기면 자동으로 닫힌다.
+/// Google·Apple 로그인은 팝업 창으로 열어 주고, 메일 로그인은 링크를 붙여 넣어 열 수 있다.
+/// 그래도 안 되면 "세션 키 직접 붙여넣기" 로 claude.ai / chatgpt.com 쿠키를 넣는다.
 @MainActor
-final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
+final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate {
     private static var open: [WebService: LoginWindowController] = [:]
 
     private let service: WebService
     private let window: NSWindow
     private let webView: WKWebView
+    private let statusLabel = NSTextField(wrappingLabelWithString: "")
+    private let linkField = NSTextField()
     private var pollTimer: Timer?
     private let onFinish: (Bool) -> Void
     private var finished = false
+    private var popupWindows: [NSWindow] = []
 
     static func show(_ service: WebService, onFinish: @escaping (Bool) -> Void) {
         if let existing = open[service] {
@@ -210,7 +276,7 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
     private init(service: WebService, onFinish: @escaping (Bool) -> Void) {
         self.service = service
         self.onFinish = onFinish
-        let frame = NSRect(x: 0, y: 0, width: 520, height: 720)
+        let frame = NSRect(x: 0, y: 0, width: 560, height: 820)
         webView = WebSessionManager.makeWebView(frame: frame)
         window = NSWindow(
             contentRect: frame,
@@ -219,11 +285,86 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
             defer: false
         )
         super.init()
-        window.title = "\(service.title) — 공식 페이지에서 로그인하세요"
-        window.contentView = webView
+        window.title = service.title
         window.isReleasedWhenClosed = false
         window.delegate = self
         webView.uiDelegate = self
+        webView.navigationDelegate = self
+        window.contentView = makeContent()
+    }
+
+    // MARK: 화면
+
+    private func makeContent() -> NSView {
+        let hint = NSTextField(wrappingLabelWithString: hintText)
+        hint.font = .systemFont(ofSize: 12)
+        hint.textColor = .secondaryLabelColor
+
+        let pasteButton = NSButton(title: "세션 키 직접 붙여넣기…", target: self, action: #selector(pasteSessionKey))
+        pasteButton.bezelStyle = .rounded
+        let buttons = NSStackView(views: [pasteButton])
+        buttons.spacing = 8
+
+        linkField.placeholderString = "메일로 받은 로그인 링크 붙여넣기"
+        linkField.target = self
+        linkField.action = #selector(openPastedLink)
+        let openButton = NSButton(title: "열기", target: self, action: #selector(openPastedLink))
+        openButton.bezelStyle = .rounded
+        let linkRow = NSStackView(views: [linkField, openButton])
+        linkRow.spacing = 8
+        linkField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        statusLabel.font = .systemFont(ofSize: 12)
+        statusLabel.textColor = .systemOrange
+        statusLabel.isHidden = true
+
+        var rows: [NSView] = [hint, buttons]
+        if service == .claude { rows.append(linkRow) }
+        rows.append(statusLabel)
+        let panel = NSStackView(views: rows)
+        panel.orientation = .vertical
+        panel.alignment = .leading
+        panel.spacing = 8
+        panel.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        for row in rows {
+            row.widthAnchor.constraint(equalTo: panel.widthAnchor, constant: -28).isActive = true
+        }
+
+        let separator = NSBox()
+        separator.boxType = .separator
+
+        let container = NSStackView(views: [panel, separator, webView])
+        container.orientation = .vertical
+        container.spacing = 0
+        container.alignment = .leading
+        for view in [panel, separator, webView] as [NSView] {
+            view.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
+        }
+        webView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        webView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        return container
+    }
+
+    private var hintText: String {
+        switch service {
+        case .claude:
+            return """
+            아래 창에서 claude.ai 에 로그인하세요. Google 로그인도 팝업으로 열려요.
+            메일 로그인은 메일 속 로그인 버튼을 클릭하지 말고, 오른쪽 클릭 → 링크 복사 후 아래 칸에 붙여 넣으세요 (다른 기기에서 열면 6자리 코드가 나와요).
+            잘 안 되면 「세션 키 직접 붙여넣기」로 claude.ai 의 sessionKey 를 넣어도 돼요.
+            """
+        case .chatgpt:
+            return """
+            아래 창에서 chatgpt.com 에 로그인하세요. Google 로그인도 팝업으로 열려요.
+            잘 안 되면 「세션 키 직접 붙여넣기」로 chatgpt.com 의 Cookie 를 넣어도 돼요.
+            """
+        }
+    }
+
+    private func showStatus(_ text: String, isError: Bool = true) {
+        statusLabel.stringValue = text
+        statusLabel.textColor = isError ? .systemOrange : .systemGreen
+        statusLabel.isHidden = false
     }
 
     private func start() {
@@ -234,6 +375,44 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
         let timer = Timer(timeInterval: 1.5, target: self, selector: #selector(poll), userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
+    }
+
+    // MARK: 동작
+
+    @objc private func pasteSessionKey() {
+        let alert = NSAlert()
+        alert.messageText = "세션 키 붙여넣기"
+        alert.informativeText = service == .claude
+            ? "Chrome 에서 claude.ai 를 열고 개발자 도구(⌥⌘I) → Application → Cookies → https://claude.ai 의 sessionKey 값(sk-ant-sid…)을 복사해 붙여 넣으세요. Cookie 헤더 전체도 돼요."
+            : "Chrome 에서 chatgpt.com 을 열고 개발자 도구(⌥⌘I) → Network 에서 아무 요청의 Cookie 헤더 전체를 복사해 붙여 넣으세요."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
+        field.placeholderString = service == .claude ? "sk-ant-sid…" : "Cookie 헤더"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "연결")
+        alert.addButton(withTitle: "취소")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            let text = field.stringValue
+            Task { @MainActor in
+                do {
+                    try await WebSessionManager.installPasted(text, for: self.service)
+                    self.complete(success: true)
+                } catch {
+                    self.showStatus(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    @objc private func openPastedLink() {
+        let text = linkField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text), let host = url.host, host.hasSuffix(service.host) || host.hasSuffix("anthropic.com") else {
+            showStatus("\(service.host) 로 시작하는 로그인 링크를 붙여 넣어 주세요.")
+            return
+        }
+        statusLabel.isHidden = true
+        webView.load(URLRequest(url: url))
     }
 
     @objc private func poll() {
@@ -250,6 +429,8 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
         finished = true
         pollTimer?.invalidate()
         pollTimer = nil
+        for popup in popupWindows { popup.close() }
+        popupWindows.removeAll()
         window.delegate = nil
         window.close()
         Self.open[service] = nil
@@ -257,19 +438,63 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        complete(success: false)
+        guard let closing = notification.object as? NSWindow else { return }
+        if closing === window {
+            complete(success: false)
+        } else {
+            popupWindows.removeAll { $0 === closing }
+        }
     }
 
-    /// "Google 로 계속하기" 같은 팝업을 같은 창에서 열기
+    // MARK: 팝업 (Google · Apple 로그인 창)
+
+    /// 팝업은 같은 설정으로 만든 새 웹뷰를 돌려줘야 window.opener 가 살아 있어서 로그인이 끝까지 진행된다
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if navigationAction.targetFrame == nil {
-            webView.load(navigationAction.request)
+        let frame = NSRect(x: 0, y: 0, width: 480, height: 640)
+        let popup = WKWebView(frame: frame, configuration: configuration)
+        popup.customUserAgent = WebSessionManager.safariUserAgent
+        popup.uiDelegate = self
+        let popupWindow = NSWindow(
+            contentRect: frame,
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        popupWindow.title = "로그인"
+        popupWindow.isReleasedWhenClosed = false
+        popupWindow.contentView = popup
+        popupWindow.delegate = self
+        popupWindow.center()
+        popupWindow.makeKeyAndOrderFront(nil)
+        popupWindows.append(popupWindow)
+        return popup
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        if let popupWindow = popupWindows.first(where: { $0.contentView === webView }) {
+            popupWindow.close()
         }
-        return nil
+    }
+
+    // MARK: 앱 안 로그인이 막혔을 때 안내
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { @MainActor [weak self] in
+            guard let self, !self.finished else { return }
+            if await WebSessionManager.isLoggedIn(self.service) {
+                self.complete(success: true)
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let code = (error as NSError).code
+        guard code != NSURLErrorCancelled else { return }
+        showStatus("페이지를 열지 못했어요: \(error.localizedDescription)")
     }
 }

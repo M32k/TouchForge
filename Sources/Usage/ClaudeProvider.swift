@@ -25,6 +25,15 @@ enum ClaudeProvider {
         }
     }
 
+    /// 설치된 Claude Code 버전 (네이티브 설치 폴더 이름에서). 못 찾으면 기본값
+    static let claudeCLIVersion: String = {
+        let fileManager = FileManager.default
+        let folder = Paths.home.appendingPathComponent(".local/share/claude/versions")
+        let names = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+        let versions = names.filter { $0.range(of: #"^\d+\.\d+\.\d+$"#, options: .regularExpression) != nil }
+        return versions.max { $0.compare($1, options: .numeric) == .orderedAscending } ?? "2.1.0"
+    }()
+
     private static var cached: Credentials?
     private static let lock = NSLock()
 
@@ -36,10 +45,14 @@ enum ClaudeProvider {
             invalidateCache()
             throw UsageError("Claude Code 로그인 토큰이 만료됐어요. 터미널에서 claude 를 한 번 실행하면 갱신돼요")
         }
+        // Claude Code 의 /usage 화면과 같은 요청 형식
         let request = HTTP.request(
             "https://api.anthropic.com/api/oauth/usage",
             bearer: credentials.accessToken,
-            headers: ["anthropic-beta": "oauth-2025-04-20"]
+            headers: [
+                "anthropic-beta": "oauth-2025-04-20",
+                "User-Agent": "claude-cli/\(claudeCLIVersion) (external, cli)",
+            ]
         )
         let json: Any
         do {
@@ -47,6 +60,9 @@ enum ClaudeProvider {
         } catch let error as HTTPStatusError where error.status == 401 {
             invalidateCache()
             throw UsageError("Claude Code 토큰이 거부됐어요 (401). claude 를 한 번 실행하거나 /login 해 주세요")
+        } catch let error as HTTPStatusError where error.status == 403 {
+            invalidateCache()
+            throw UsageError("Claude 가 이 로그인으로 한도 조회를 막았어요 (403). claude 에서 /login 을 다시 하거나 「브라우저에서 가져오기」를 써 주세요")
         }
         guard let object = json as? [String: Any] else { throw UsageError("Claude 응답 형식을 알 수 없어요") }
         let windows = parseUsage(object)
@@ -67,16 +83,41 @@ enum ClaudeProvider {
         defer { lock.unlock() }
         if let cached, !cached.isExpired { return cached }
 
-        var raw = Keychain.genericPassword(service: "Claude Code-credentials")
+        // 기본 항목 이름, 그리고 CLAUDE_CONFIG_DIR 을 쓰면 붙는 "Claude Code-credentials-<해시>" 항목
+        let baseService = "Claude Code-credentials"
+        var services = [baseService]
+        services += Keychain.services(withPrefix: baseService).filter { $0 != baseService }
+
+        var raw: Data?
+        var deniedStatus: OSStatus?
+        for service in services {
+            switch Keychain.lookup(service: service) {
+            case .found(let data):
+                if credentialsToken(in: data) != nil { raw = data }
+            case .denied(let status):
+                deniedStatus = status
+            case .notFound:
+                break
+            }
+            if raw != nil { break }
+        }
         if raw == nil {
-            let file = Paths.home.appendingPathComponent(".claude/.credentials.json")
-            raw = try? Data(contentsOf: file)
+            for path in [".claude/.credentials.json", ".config/claude/.credentials.json"] {
+                let file = Paths.home.appendingPathComponent(path)
+                if let data = try? Data(contentsOf: file), credentialsToken(in: data) != nil {
+                    raw = data
+                    break
+                }
+            }
         }
         guard let data = raw,
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let oauth = object["claudeAiOauth"] as? [String: Any],
               let token = oauth["accessToken"] as? String, !token.isEmpty else {
-            throw UsageError("Claude Code 로그인 정보를 찾지 못했어요. 터미널에서 claude 실행 후 /login 하거나, 웹 로그인을 써 주세요")
+            if let deniedStatus {
+                throw UsageError("키체인의 Claude Code 로그인 정보를 읽지 못했어요 (\(deniedStatus)). 허락 창에서 「거부」를 눌렀다면, 다음 새로고침 때 뜨는 창에서 「항상 허용」을 눌러 주세요")
+            }
+            throw UsageError("Claude Code 로그인 정보가 없어요. 터미널에서 claude 를 실행해 /login 하거나, 위의 「브라우저에서 가져오기」를 써 주세요")
         }
         let credentials = Credentials(
             accessToken: token,
@@ -86,6 +127,13 @@ enum ClaudeProvider {
         )
         cached = credentials
         return credentials
+    }
+
+    private static func credentialsToken(in data: Data) -> String? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let oauth = object["claudeAiOauth"] as? [String: Any],
+              let token = oauth["accessToken"] as? String, !token.isEmpty else { return nil }
+        return token
     }
 
     // MARK: 웹 로그인
