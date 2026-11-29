@@ -94,6 +94,17 @@ open /Applications/TouchForge.app
 비밀번호는 TouchForge 가 받지 않아요. 웹 로그인은 공식 로그인 페이지를 그대로 띄우고, 로그인 쿠키는 macOS WebKit 저장소에만 남아요.
 한도 값은 `~/Library/Application Support/TouchForge/usage.json` 에 저장돼요 (바탕화면 위젯이 읽는 파일).
 
+### 웹 로그인이 안 될 때 (Claude)
+
+claude.ai 는 이제 비밀번호 대신 Google 로그인이나 메일 링크를 써서, 앱 안 로그인 창에서 막힐 수 있어요. 순서대로 시도해 보세요.
+
+1. **CLI 계정이 가장 쉬워요.** 터미널에서 `claude` 한 번 실행해 로그인해 두면, TouchForge 가 키체인의 로그인 정보를 읽어요. 처음에 뜨는 키체인 허용 창에서 **항상 허용** 을 누르세요. (「거부」를 눌렀으면 다음 새로고침 때 다시 떠요.)
+2. **Google 로그인** 은 로그인 창에서 팝업으로 열려요.
+3. **메일 로그인** 은 메일 속 버튼을 클릭하지 말고 **오른쪽 클릭 → 링크 복사** 한 뒤, 로그인 창 위쪽 칸에 붙여넣어 **열기** 를 누르세요. (다른 기기에서 열면 6자리 코드가 나오니, 그 코드를 넣어도 돼요.)
+4. 그래도 안 되면 **「세션 키 직접 붙여넣기」**: Chrome 에서 claude.ai 로그인 → 개발자 도구(⌥⌘I) → Application → Cookies → `https://claude.ai` → `sessionKey` 값(`sk-ant-sid…`)을 복사해 붙여넣으세요. `Cookie:` 헤더 전체를 붙여넣어도 돼요.
+
+ChatGPT·Codex 도 똑같이 CLI 계정(`codex login`) → 웹 로그인(Google 팝업) → 세션 키 붙여넣기 순서로 돼요.
+
 > ⚠️ 세 서비스 모두 사용량 API 가 **비공개** 라 사이트가 바뀌면 깨질 수 있어요.
 > Claude 는 2026년 2월 약관에서 구독 OAuth 토큰을 Claude.ai·Claude Code 전용으로 정했어요. TouchForge 는 사용량을 읽기만 하지만 공식 허용 방식은 아니에요.
 > Gemini CLI 는 Google 이 2026-06-18 부터 개인·AI Pro·Ultra 계정 로그인을 끝내서 Workspace·Standard 계정만 한도가 나와요.
