@@ -35,9 +35,9 @@ extension ProviderID {
     var sourceHelp: String {
         switch self {
         case .claude:
-            return "CLI 계정은 Claude Code 로그인 정보를 읽어요 (처음 한 번 키체인 허용 필요). 웹 로그인은 앱 안에서 claude.ai 로 로그인해요 (세션 키 붙여넣기도 가능)."
+            return "CLI 계정은 Claude Code 로그인 정보를 읽어요 (처음 한 번 키체인 허용 필요). 웹 로그인은 브라우저에 로그인된 claude.ai 쿠키를 가져오거나(권장), 앱 안에서 직접 로그인해요."
         case .codex:
-            return "CLI 계정은 codex login 정보를, 웹 로그인은 앱 안에서 chatgpt.com 으로 로그인해요. 로컬 기록은 마지막으로 Codex 를 쓴 시점의 값이에요."
+            return "CLI 계정은 codex login 정보를, 웹 로그인은 브라우저의 chatgpt.com 쿠키를 가져오거나 앱 안에서 로그인해요. 로컬 기록은 마지막으로 Codex 를 쓴 시점의 값이에요."
         case .gemini:
             return "Gemini CLI 의 Google 로그인 정보를 읽어요. 개인·AI Pro·Ultra 계정은 Google 정책상 지원되지 않을 수 있어요."
         }

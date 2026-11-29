@@ -146,6 +146,26 @@ final class WebSessionManager: NSObject, WKNavigationDelegate {
         await install(pairs, for: service)
     }
 
+    /// 브라우저(Chrome 계열·Safari)에 이미 로그인된 세션 쿠키를 찾아 설치한다.
+    /// 설치에 성공하면 true. 못 찾으면 UsageError 를 던진다.
+    @discardableResult
+    static func importFromBrowser(_ service: WebService) async throws -> String {
+        let found = await Task.detached(priority: .userInitiated) {
+            BrowserCookies.find(service)
+        }.value
+        guard !found.isEmpty,
+              found.contains(where: { f in service.sessionCookiePrefixes.contains { f.name.hasPrefix($0) } }) else {
+            switch service {
+            case .claude:
+                throw UsageError("브라우저에서 claude.ai 로그인 쿠키를 찾지 못했어요. Chrome(또는 Safari)에서 claude.ai 에 로그인돼 있는지 확인하고, 키체인 허용 창이 뜨면 「허용」을 눌러 주세요")
+            case .chatgpt:
+                throw UsageError("브라우저에서 chatgpt.com 로그인 쿠키를 찾지 못했어요. Chrome(또는 Safari)에서 chatgpt.com 에 로그인돼 있는지 확인해 주세요")
+            }
+        }
+        await install(found.map { (name: $0.name, value: $0.value) }, for: service)
+        return found.first?.browser ?? "브라우저"
+    }
+
     static func logout(_ service: WebService) async {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let records: [WKWebsiteDataRecord] = await withCheckedContinuation { continuation in
@@ -300,9 +320,12 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKN
         hint.font = .systemFont(ofSize: 12)
         hint.textColor = .secondaryLabelColor
 
+        let importButton = NSButton(title: "브라우저에서 가져오기", target: self, action: #selector(importFromBrowser))
+        importButton.bezelStyle = .rounded
+        importButton.keyEquivalent = "\r"   // 기본 버튼
         let pasteButton = NSButton(title: "세션 키 직접 붙여넣기…", target: self, action: #selector(pasteSessionKey))
         pasteButton.bezelStyle = .rounded
-        let buttons = NSStackView(views: [pasteButton])
+        let buttons = NSStackView(views: [importButton, pasteButton])
         buttons.spacing = 8
 
         linkField.placeholderString = "메일로 받은 로그인 링크 붙여넣기"
@@ -349,14 +372,13 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKN
         switch service {
         case .claude:
             return """
-            아래 창에서 claude.ai 에 로그인하세요. Google 로그인도 팝업으로 열려요.
-            메일 로그인은 메일 속 로그인 버튼을 클릭하지 말고, 오른쪽 클릭 → 링크 복사 후 아래 칸에 붙여 넣으세요 (다른 기기에서 열면 6자리 코드가 나와요).
-            잘 안 되면 「세션 키 직접 붙여넣기」로 claude.ai 의 sessionKey 를 넣어도 돼요.
+            Chrome·Safari 등에서 claude.ai 에 이미 로그인돼 있으면 「브라우저에서 가져오기」만 누르면 돼요 (키체인 허용 창이 뜨면 「허용」).
+            직접 로그인하려면 아래 창을 쓰세요. 단, Google 로그인은 앱 안 창에서 막힐 수 있어요 — 그때는 메일 로그인 링크를 오른쪽 클릭 → 링크 복사 후 아래 칸에 붙여 넣거나, 「브라우저에서 가져오기」를 쓰세요.
             """
         case .chatgpt:
             return """
-            아래 창에서 chatgpt.com 에 로그인하세요. Google 로그인도 팝업으로 열려요.
-            잘 안 되면 「세션 키 직접 붙여넣기」로 chatgpt.com 의 Cookie 를 넣어도 돼요.
+            Chrome·Safari 등에서 chatgpt.com 에 이미 로그인돼 있으면 「브라우저에서 가져오기」만 누르면 돼요.
+            직접 로그인하려면 아래 창을 쓰세요. Google 로그인이 막히면 「브라우저에서 가져오기」나 「세션 키 직접 붙여넣기」를 쓰세요.
             """
         }
     }
@@ -378,6 +400,19 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKN
     }
 
     // MARK: 동작
+
+    @objc private func importFromBrowser() {
+        showStatus("브라우저에서 쿠키를 가져오는 중…", isError: false)
+        Task { @MainActor in
+            do {
+                let browser = try await WebSessionManager.importFromBrowser(service)
+                showStatus("\(browser) 에서 가져왔어요. 연결하는 중…", isError: false)
+                complete(success: true)
+            } catch {
+                showStatus(error.localizedDescription)
+            }
+        }
+    }
 
     @objc private func pasteSessionKey() {
         let alert = NSAlert()

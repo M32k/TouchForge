@@ -46,6 +46,9 @@ enum CodexProvider {
 
     @MainActor
     static func fetchWeb(_ web: WebSessionManager) async throws -> ProviderSnapshot {
+        if await !WebSessionManager.isLoggedIn(.chatgpt) {
+            try await WebSessionManager.importFromBrowser(.chatgpt)
+        }
         guard let session = try await web.fetchJSON(.chatgpt, path: "/api/auth/session") as? [String: Any],
               let accessToken = session["accessToken"] as? String, !accessToken.isEmpty else {
             throw UsageError("chatgpt.com 세션 토큰을 받지 못했어요. 다시 로그인해 주세요")

@@ -140,6 +140,10 @@ enum ClaudeProvider {
 
     @MainActor
     static func fetchWeb(_ web: WebSessionManager) async throws -> ProviderSnapshot {
+        // 앱 안 WebView 로그인이 안 돼 있으면, 브라우저에 이미 있는 세션 쿠키를 가져와 본다
+        if await !WebSessionManager.isLoggedIn(.claude) {
+            try await WebSessionManager.importFromBrowser(.claude)
+        }
         guard let organizations = try await web.fetchJSON(.claude, path: "/api/organizations") as? [[String: Any]],
               !organizations.isEmpty else {
             throw UsageError("claude.ai 조직 정보를 찾지 못했어요")
