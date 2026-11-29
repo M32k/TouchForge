@@ -12,14 +12,19 @@
 - **AI 구독 한도**: Claude · ChatGPT(Codex) · Gemini CLI 의 5시간/주간 한도 % 를 터치바, 메뉴바, 바탕화면 위젯에서 확인
 - `config.json` 을 저장하는 순간 바로 반영 (재시작 필요 없음)
 
-## 두 가지 모드
+## 모드
 
 | 모드 | 동작 |
 |---|---|
-| `"strip"` (기본) | **애플 기본 터치바를 그대로 유지**. 각 앱의 기본 버튼과 오른쪽 컨트롤 스트립은 그대로 있고, 컨트롤 스트립에 내 위젯(`strip`)과 TouchForge 아이콘만 추가돼요. 아이콘을 누르면 전체 커스텀 터치바(앱별 프리셋)가 열리고, « 를 누르거나 다른 앱으로 넘어가면 애플 터치바로 돌아가요. |
-| `"full"` | 항상 TouchForge 터치바로 덮어요. `passthrough` 에 적은 앱(번들 ID)에서만 애플 터치바가 나와요. |
+| **왼쪽 빈 칸에 표시** (기본) `"mode": "full"` + `"hideControlStrip": false` | 오른쪽 **애플 컨트롤 스트립(밝기·볼륨 등)은 그대로** 두고, 그 **왼쪽 빈 칸에 구독 한도**를 넓게 띄워요 (`Claude 42% · 2:10` + 막대). 자기 터치바 버튼이 있는 앱(Safari, 음악, 사진, Xcode, Chrome 등 — `passthrough`)에서는 애플 터치바가 그대로 나와요. « 를 누르면 그 앱의 원래 터치바가 보여요. |
+| `"strip"` | 애플 터치바를 항상 유지하고, 오른쪽 컨트롤 스트립 안에 작은 위젯(`strip`)만 끼워 넣어요. TouchForge 아이콘을 누르면 커스텀 터치바가 열려요. |
+| `"full"` + `"hideControlStrip": true` | 오른쪽 컨트롤 스트립까지 덮고 터치바 전체를 TouchForge 로 써요. |
 
-컨트롤 스트립은 자리가 좁아서 `strip` 아이템은 2~3개, 각각 `width` 50~70 정도가 알맞아요.
+> 왼쪽 영역은 앞에 있는 앱의 자리라서, macOS 는 "지금 비어 있는지"를 알려 주지 않아요.
+> 그래서 자기 버튼이 있는 앱은 `passthrough` 목록으로 구분해요. 목록에 없는 앱인데 원래 버튼이 가려지면
+> 메뉴바의 **번들 ID 복사** 로 ID 를 복사해 `passthrough` 에 넣으면 돼요.
+>
+> 이전 버전을 쓰던 중이라면 설정 파일이 그대로 남아 있어서 메뉴바의 **기본 설정으로 초기화…** 를 눌러야 새 기본값이 적용돼요.
 
 > ⚠️ 시스템 전체 터치바는 Apple **비공개 API**(DFRFoundation)를 씁니다. MTMR, Pock 과 같은 방식이라
 > 앱스토어 배포는 안 되고, macOS 업데이트로 막힐 수 있어요.
@@ -132,27 +137,27 @@ ChatGPT·Codex 도 똑같이 CLI 계정(`codex login`) → 웹 로그인(Google 
 
 ```json
 {
-  "mode": "strip",
+  "mode": "full",
+  "hideControlStrip": false,
+  "default": [ { "type": "usage", "style": "wide" }, { "type": "flexibleSpace" }, { "type": "close" } ],
+  "passthrough": [ "com.apple.Safari", "com.apple.Music", "com.google.Chrome", ... ],
   "strip": [ { "type": "usage" }, { "type": "battery", "width": 58 }, { "type": "clock", "format": "HH:mm", "width": 50 } ],
-  "passthrough": [ "com.apple.FinalCut" ],
-  "hideControlStrip": true,
-  "default": [ 아이템, 아이템, ... ],
   "apps": {
-    "com.apple.Safari": [ 아이템, ... ],
-    "com.apple.Music":  [ { "type": "defaults" }, 아이템 ]
+    "com.microsoft.VSCode": [ 아이템, ... ],
+    "com.apple.Terminal":  [ { "type": "defaults" }, 아이템 ]
   }
 }
 ```
 
-- `mode`: `"strip"`(애플 터치바 유지) 또는 `"full"`(항상 덮기)
+- `mode`: `"full"`(왼쪽 영역에 TouchForge 바) 또는 `"strip"`(애플 터치바 유지, 컨트롤 스트립에만 추가)
+- `hideControlStrip`: `false` 면 오른쪽 애플 컨트롤 스트립을 그대로 두고 왼쪽만 씀(기본), `true` 면 터치바 전체를 씀 (볼륨 버튼 등을 직접 넣어야 함)
+- `default`: 프리셋이 없는 앱에서 왼쪽에 띄울 구성 (기본: 구독 한도)
+- `passthrough`: 애플 터치바를 그대로 보여줄 앱의 번들 ID 목록 (자기 터치바 버튼이 있는 앱)
 - `strip`: strip 모드에서 컨트롤 스트립에 붙일 작은 아이템
-- `passthrough`: full 모드에서 애플 터치바를 그대로 보여줄 앱의 번들 ID 목록
-- `hideControlStrip`: `true` 면 오른쪽 시스템 영역까지 덮고 터치바 전체를 씀 (볼륨 버튼 등을 직접 넣어야 함)
-- `default`: 프리셋이 없는 앱에서 쓰는 기본 구성
 - `apps`: 번들 ID 별 구성. 안에 `{ "type": "defaults" }` 를 넣으면 그 자리에 기본 아이템들이 들어감
 - 이미지 경로는 `~/...`, 절대경로, 또는 설정 폴더 기준 상대경로 (`sample.gif`)
 
-전체 예시는 [`examples/config.json`](examples/config.json) 을 보세요. (처음 실행 때 만들어지는 기본 설정과 같아요.)
+버튼·GIF·앱별 프리셋까지 넣은 예시는 [`examples/config.json`](examples/config.json) 을 보세요.
 
 ### 공통 옵션
 
@@ -185,7 +190,7 @@ ChatGPT·Codex 도 똑같이 CLI 계정(`codex login`) → 웹 로그인(Google 
 | `weather` | 현재 날씨·기온 | `latitude`, `longitude` |
 | `stock` | 주가·등락률 (상승 빨강/하락 파랑) | `ticker` (`"005930.KS"`, `"AAPL"`), `name` |
 | `shell` | 셸 명령 결과 첫 줄 | `command` |
-| `usage` | 구독 한도. 기본은 서비스별 미니 막대(윗줄 `C 42` = 5시간 %, 굵은 막대 = 5시간, 얇은 막대 = 주간), 70%↑ 주황·90%↑ 빨강, 누르면 터치바에 상세 | `providers` (예: `["claude", "codex"]`), `style` (`"bars"` 기본 / `"text"` 는 `C42 X73 G12` 글자만) |
+| `usage` | 구독 한도. 기본은 서비스별 미니 막대(윗줄 `C 42` = 5시간 %, 굵은 막대 = 5시간, 얇은 막대 = 주간), 70%↑ 주황·90%↑ 빨강, 누르면 터치바에 상세 | `providers` (예: `["claude", "codex"]`), `style` (`"bars"` 기본 / `"wide"` 는 왼쪽 영역용으로 넓게 `Claude 42% · 2:10` / `"text"` 는 `C42 X73 G12` 글자만) |
 | `image` / `gif` | 이미지·움직이는 GIF | `image` |
 | `marquee` | 흐르는 글자 | `text`, `speed` (초당 pt, 기본 40) |
 | `space` | 빈칸 | `width` |
