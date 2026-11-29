@@ -28,10 +28,12 @@ enum BrowserCookies {
 
     private static let chromiums: [Chromium] = [
         Chromium(name: "Chrome", folder: "Google/Chrome", keychainService: "Chrome Safe Storage", keychainAccount: "Chrome"),
+        Chromium(name: "Whale", folder: "Naver/Whale", keychainService: "Whale Safe Storage", keychainAccount: "Whale"),
         Chromium(name: "Brave", folder: "BraveSoftware/Brave-Browser", keychainService: "Brave Safe Storage", keychainAccount: "Brave"),
         Chromium(name: "Edge", folder: "Microsoft Edge", keychainService: "Microsoft Edge Safe Storage", keychainAccount: "Microsoft Edge"),
         Chromium(name: "Arc", folder: "Arc/User Data", keychainService: "Arc Safe Storage", keychainAccount: "Arc"),
         Chromium(name: "Vivaldi", folder: "Vivaldi", keychainService: "Vivaldi Safe Storage", keychainAccount: "Vivaldi"),
+        Chromium(name: "Opera", folder: "com.operasoftware.Opera", keychainService: "Opera Safe Storage", keychainAccount: "Opera"),
         Chromium(name: "Chromium", folder: "Chromium", keychainService: "Chromium Safe Storage", keychainAccount: "Chromium"),
     ]
 
@@ -61,9 +63,10 @@ enum BrowserCookies {
 
         // 프로필별 Cookies 파일 위치 (옛 위치와 새 위치 둘 다)
         var dbPaths: [URL] = []
-        let profiles = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+        // 프로필 폴더들 + 브라우저 폴더 자체(Opera 는 프로필 폴더 없이 바로 둔다)
+        let profiles = [""] + ((try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? [])
         for profile in profiles {
-            let dir = base.appendingPathComponent(profile)
+            let dir = profile.isEmpty ? base : base.appendingPathComponent(profile)
             for candidate in ["Cookies", "Network/Cookies"] {
                 let path = dir.appendingPathComponent(candidate)
                 if FileManager.default.fileExists(atPath: path.path) { dbPaths.append(path) }

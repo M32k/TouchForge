@@ -372,12 +372,12 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKN
         switch service {
         case .claude:
             return """
-            Chrome·Safari 등에서 claude.ai 에 이미 로그인돼 있으면 「브라우저에서 가져오기」만 누르면 돼요 (키체인 허용 창이 뜨면 「허용」).
+            Chrome·웨일·Safari 등에서 claude.ai 에 이미 로그인돼 있으면 「브라우저에서 가져오기」만 누르면 돼요 (키체인 허용 창이 뜨면 「허용」).
             직접 로그인하려면 아래 창을 쓰세요. 단, Google 로그인은 앱 안 창에서 막힐 수 있어요 — 그때는 메일 로그인 링크를 오른쪽 클릭 → 링크 복사 후 아래 칸에 붙여 넣거나, 「브라우저에서 가져오기」를 쓰세요.
             """
         case .chatgpt:
             return """
-            Chrome·Safari 등에서 chatgpt.com 에 이미 로그인돼 있으면 「브라우저에서 가져오기」만 누르면 돼요.
+            Chrome·웨일·Safari 등에서 chatgpt.com 에 이미 로그인돼 있으면 「브라우저에서 가져오기」만 누르면 돼요.
             직접 로그인하려면 아래 창을 쓰세요. Google 로그인이 막히면 「브라우저에서 가져오기」나 「세션 키 직접 붙여넣기」를 쓰세요.
             """
         }
