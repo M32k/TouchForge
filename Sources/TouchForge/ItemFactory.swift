@@ -76,14 +76,17 @@ enum ItemFactory {
             // 누르면 서비스별 상세 터치바가 열린다
             var c = config
             if c.action == nil { c.action = ActionConfig(type: "usage") }
-            if (config.style ?? "bars").lowercased() != "text" {
+            let style = (config.style ?? "bars").lowercased()
+            if style != "text" {
+                // "wide": 터치바 왼쪽 영역용으로 넓게 (이름 · % · 리셋까지 남은 시간)
                 let view = UsageStripView(frame: .zero)
+                view.wide = style == "wide"
                 view.providers = config.providers.map { Set($0.map { $0.lowercased() }) }
                 if let action = c.action {
                     view.onTap = { ActionRunner.run(action) }
                 }
                 let count = max(1, config.providers?.count ?? 3)
-                return wrap(view, identifier, c, widget: view, defaultWidth: CGFloat(count) * 44)
+                return wrap(view, identifier, c, widget: view, defaultWidth: CGFloat(count) * (view.wide ? 130 : 44))
             }
             let button = makeButton(c, bordered: false, monospaced: true, useTitle: false)
             let widget = UsageBarWidget(

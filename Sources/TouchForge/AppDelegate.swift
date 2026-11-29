@@ -294,7 +294,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func restorePresetAfterUsage() {
         guard currentPresetKey == "usage" else { return }
         currentPresetKey = nil
-        applyPreset(reloaded: false)
+        // 왼쪽 영역 모드(full)에서는 상세를 닫으면 바로 기본(한도) 바로 돌아간다
+        applyPreset(reloaded: config?.isStripMode == false)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -317,7 +318,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             presetName = "기본"
         }
         addInfo(menu, "현재 프리셋: \(presetName)")
-        addInfo(menu, config?.isStripMode == true ? "모드: 애플 터치바 유지 (아이콘을 누르면 열림)" : "모드: 항상 TouchForge 로 덮기")
+        let modeText: String
+        if config?.isStripMode == true {
+            modeText = "모드: 애플 터치바 유지 (아이콘을 누르면 열림)"
+        } else if config?.hideControlStrip == false {
+            modeText = "모드: 왼쪽 빈 칸에 표시 (오른쪽 컨트롤 스트립 유지)"
+        } else {
+            modeText = "모드: 항상 TouchForge 로 덮기"
+        }
+        addInfo(menu, modeText)
         menu.addItem(.separator())
 
         addAction(menu, "터치바 보이기", #selector(showBar))

@@ -312,7 +312,7 @@ enum UsageTouchBar {
     }
 
     /// "2시간 10분 후 리셋" → 터치바용으로 짧게 "2:10"
-    private static func shortReset(_ date: Date) -> String {
+    static func shortReset(_ date: Date) -> String {
         let seconds = max(0, Int(date.timeIntervalSinceNow))
         let days = seconds / 86_400
         let hours = (seconds % 86_400) / 3_600
@@ -327,13 +327,18 @@ enum UsageTouchBar {
 final class UsageStripView: NSView, BarWidget {
     struct Entry {
         let letter: String
+        let name: String
         let primary: Double?
         let secondary: Double?
+        let reset: Date?
     }
 
     static let letters = ["claude": "C", "codex": "X", "gemini": "G"]
+    static let names = ["claude": "Claude", "codex": "Codex", "gemini": "Gemini"]
 
     var providers: Set<String>?
+    /// 넓게 그리기 (터치바 왼쪽 영역용): "Claude 42% · 2:10" + 막대
+    var wide = false
     var onTap: (() -> Void)?
 
     private var entries: [Entry] = []
@@ -378,8 +383,10 @@ final class UsageStripView: NSView, BarWidget {
             if let providers, !providers.contains(provider) { return nil }
             return Entry(
                 letter: Self.letters[provider] ?? String(provider.prefix(1)).uppercased(),
+                name: Self.names[provider] ?? provider.capitalized,
                 primary: snapshot.windows.first?.usedPercent,
-                secondary: snapshot.windows.count > 1 ? snapshot.windows[1].usedPercent : nil
+                secondary: snapshot.windows.count > 1 ? snapshot.windows[1].usedPercent : nil,
+                reset: snapshot.windows.first?.resetsAt
             )
         }
         needsDisplay = true
@@ -393,9 +400,9 @@ final class UsageStripView: NSView, BarWidget {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: wide ? 12 : 11, weight: .medium)
         guard !entries.isEmpty else {
-            let text = "한도 —" as NSString
+            let text = (wide ? "구독 한도 — 연결된 서비스가 없어요" : "한도 —") as NSString
             let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
             let size = text.size(withAttributes: attributes)
             text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: attributes)
@@ -410,7 +417,12 @@ final class UsageStripView: NSView, BarWidget {
             let percentText = entry.primary.map { "\(Int($0.rounded()))" } ?? "—"
             let textColor: NSColor = isStale ? .secondaryLabelColor
                 : ((entry.primary ?? 0) >= 70 ? color(for: entry.primary) : .white)
-            let label = "\(entry.letter) \(percentText)" as NSString
+            var labelText = "\(entry.letter) \(percentText)"
+            if wide {
+                labelText = "\(entry.name) \(percentText)%"
+                if let reset = entry.reset { labelText += " · " + UsageTouchBar.shortReset(reset) }
+            }
+            let label = labelText as NSString
             let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
             let size = label.size(withAttributes: attributes)
             label.draw(at: NSPoint(x: cell.midX - size.width / 2, y: bounds.height - size.height - 2), withAttributes: attributes)
