@@ -194,6 +194,9 @@ enum BrowserCookies {
         let iv = Data(repeating: 0x20, count: 16)   // 공백 문자 16개
 
         var output = Data(count: payload.count + kCCBlockSizeAES128)
+        let outputCapacity = output.count
+        let keyCount = key.count
+        let payloadCount = payload.count
         var moved = 0
         let status = output.withUnsafeMutableBytes { outBytes in
             payload.withUnsafeBytes { inBytes in
@@ -203,10 +206,10 @@ enum BrowserCookies {
                             CCOperation(kCCDecrypt),
                             CCAlgorithm(kCCAlgorithmAES),
                             CCOptions(kCCOptionPKCS7Padding),
-                            keyBytes.baseAddress, key.count,
+                            keyBytes.baseAddress, keyCount,
                             ivBytes.baseAddress,
-                            inBytes.baseAddress, payload.count,
-                            outBytes.baseAddress, output.count,
+                            inBytes.baseAddress, payloadCount,
+                            outBytes.baseAddress, outputCapacity,
                             &moved
                         )
                     }
