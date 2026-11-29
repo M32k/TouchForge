@@ -17,7 +17,9 @@ enum DefaultConfig {
     "com.apple.mail", "com.apple.MobileSMS", "com.apple.Notes", "com.apple.iCal",
     "com.apple.Maps", "com.apple.iWork.Keynote", "com.apple.iWork.Pages", "com.apple.iWork.Numbers",
     "com.apple.dt.Xcode", "com.apple.FinalCut", "com.apple.logic10", "com.apple.garageband10",
-    "com.apple.iMovieApp", "com.google.Chrome", "com.spotify.client",
+    "com.apple.iMovieApp", "com.google.Chrome", "com.naver.Whale", "com.brave.Browser",
+    "com.microsoft.edgemac", "company.thebrowser.Browser", "com.vivaldi.Vivaldi",
+    "com.operasoftware.Opera", "org.mozilla.firefox", "com.spotify.client",
     "com.microsoft.Word", "com.microsoft.Excel", "com.microsoft.Powerpoint"
   ],
   "strip": [
