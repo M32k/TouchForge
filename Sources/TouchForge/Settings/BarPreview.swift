@@ -130,11 +130,19 @@ struct PreviewChip: View {
     private var textColor: Color { Color(nsColor: NSColor.fromHex(item.color) ?? .white) }
 
     @ViewBuilder private func chip(_ kind: ItemCatalog.Kind?) -> some View {
-        let bordered = item.bordered ?? (kind == .button || kind == .escape)
+        let bordered = item.bordered ?? (kind == .button || kind == .escape || kind == .app)
         let background: Color? = NSColor.fromHex(item.bg).map { Color(nsColor: $0) } ?? (bordered ? Color(white: 0.23) : nil)
         HStack(spacing: 4) {
             if let symbol = item.symbol, !symbol.isEmpty {
                 Image(systemName: symbol)
+                    .font(.system(size: CGFloat(item.iconSize ?? item.fontSize ?? 13)))
+            } else if let app = item.app, !app.isEmpty, (item.image ?? "").isEmpty {
+                let side = CGFloat(min(item.iconSize ?? 24, 30))
+                if let icon = AppInfo.icon(for: app, size: side) {
+                    Image(nsImage: icon).frame(width: side, height: side)
+                } else {
+                    Image(systemName: "questionmark.app")
+                }
             } else if kind == .image {
                 Image(systemName: "photo")
             }
@@ -155,7 +163,7 @@ struct PreviewChip: View {
     private func content(_ kind: ItemCatalog.Kind?) -> String? {
         let prefix = item.title.map { $0.isEmpty ? "" : $0 + " " } ?? ""
         switch kind {
-        case .button, .label: return item.title ?? ""
+        case .button, .label, .app: return item.title ?? ""
         case .clock:
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "ko_KR")

@@ -257,9 +257,20 @@ final class SettingsModel: ObservableObject {
     /// 예시 모음(시계·날씨·주식·GIF·흐르는 글자·버튼)을 한 번에 넣는다. 첫 아이템 ID 를 돌려준다
     @discardableResult
     func addExamples(to key: BarListKey) -> BarSlot.ID? {
-        let slots = ItemCatalog.exampleItems().map { BarSlot(item: $0) }
+        insertItems(ItemCatalog.exampleItems(), to: key)
+    }
+
+    /// 아이템 여러 개를 넣는다 (선택한 아이템 뒤, 없으면 빈 칸·« 앞). 첫 아이템 ID 를 돌려준다
+    @discardableResult
+    func insertItems(_ items: [ItemConfig], to key: BarListKey, after selected: BarSlot.ID? = nil) -> BarSlot.ID? {
+        guard !items.isEmpty else { return nil }
+        let slots = items.map { BarSlot(item: $0) }
         var list = lists[key] ?? []
-        list.insert(contentsOf: slots, at: Self.appendIndex(list))
+        if let selected, let index = list.firstIndex(where: { $0.id == selected }) {
+            list.insert(contentsOf: slots, at: index + 1)
+        } else {
+            list.insert(contentsOf: slots, at: Self.appendIndex(list))
+        }
         lists[key] = list
         return slots.first?.id
     }
@@ -356,6 +367,15 @@ enum AppInfo {
     static func icon(for bundleID: String) -> NSImage? {
         guard let url = url(for: bundleID) else { return nil }
         return NSWorkspace.shared.icon(forFile: url.path)
+    }
+
+    /// 메뉴·미리보기용으로 크기를 맞춘 아이콘 복사본 (번들 ID 또는 .app 경로)
+    static func icon(for app: String, size: CGFloat) -> NSImage? {
+        let url = app.contains("/") ? ConfigPaths.resolve(app) : self.url(for: app)
+        guard let url, FileManager.default.fileExists(atPath: url.path),
+              let copy = NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage else { return nil }
+        copy.size = NSSize(width: size, height: size)
+        return copy
     }
 
     struct RunningApp: Identifiable {

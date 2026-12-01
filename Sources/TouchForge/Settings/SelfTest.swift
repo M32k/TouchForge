@@ -60,6 +60,8 @@ enum SelfTest {
             check(again.defaultItems.contains { $0.type == "button" && $0.action?.type == "applescript" && $0.action?.source == "beep 2" }, "AppleScript 동작 유지")
             check(again.defaultItems.contains { $0.type == "button" && $0.action?.type == "media" && $0.action?.key == "volumeUp" }, "미디어 키 동작 유지")
             check(again.defaultItems.contains { $0.type == "button" && $0.action?.keyCode == 96 }, "키코드 직접 지정 유지")
+            check(again.defaultItems.contains { $0.type == "app" && $0.app == "com.microsoft.VSCode" && $0.iconSize == 26 && $0.title == "코드" && $0.fontSize == 12 },
+                  "앱 바로가기 · 아이콘 크기 · 글자 크기 유지")
             check(again.apps?["com.apple.Safari"]?.first?.type == "defaults", "앱 프리셋 유지")
             check(again.passthrough == ["com.naver.Whale", "com.apple.Music"], "예외 앱 순서 유지")
             check(again.strip?.count == 2 && again.strip?.first?.format == "HH:mm", "컨트롤 스트립 유지")
@@ -150,6 +152,30 @@ enum SelfTest {
             check(false, "예시 모음 넣기")
         }
         check(ItemCatalog.exampleItems().allSatisfy { ItemCatalog.Kind.from($0.type) != nil }, "예시 모음은 모두 지원하는 종류")
+
+        // 앱 바로가기
+        let appIDs = ["com.apple.Terminal", "com.apple.dt.Xcode", "com.microsoft.VSCode"]
+        if let firstApp = model.insertItems(appIDs.map(ItemCatalog.appItem), to: .leftDefault) {
+            let slots = model.slots(.leftDefault)
+            check(slots.count == leftBefore + 3 && slots[1].id == firstApp, "앱 바로가기 3개 넣기")
+            check(slots[1...3].map { $0.item.type } == ["app", "app", "app"] && slots[1...3].map { $0.item.app ?? "" } == appIDs,
+                  "앱 바로가기에 번들 ID 가 들어간다")
+            if let binding = model.binding(for: slots[2].id, in: .leftDefault) {
+                binding.wrappedValue.iconSize = ItemCatalog.SizePreset.large.iconSize
+                binding.wrappedValue.fontSize = ItemCatalog.SizePreset.large.fontSize
+                binding.wrappedValue.width = 120
+            }
+            let saved = model.buildConfig().defaultItems[2]
+            check(saved.iconSize == 28 && saved.fontSize == 18 && saved.width == 120, "크기(아이콘 · 글자 · 폭) 바꾸기가 저장된다")
+            for slot in slots[1...3] { model.removeItem(slot.id, from: .leftDefault) }
+            check(model.slots(.leftDefault).count == leftBefore, "앱 바로가기 지우기")
+        } else {
+            check(false, "앱 바로가기 넣기")
+        }
+        check(Set(ItemCatalog.devApps.map(\.id)).count == ItemCatalog.devApps.count, "개발 도구 목록에 겹치는 앱이 없다")
+        check(ItemCatalog.installedDevApps().allSatisfy { AppInfo.url(for: $0.id) != nil }, "설치된 개발 도구만 보여준다")
+        check(ItemCatalog.installedDevApps().contains { $0.id == "com.apple.Terminal" }, "터미널은 설치된 앱으로 잡힌다")
+        check(ItemCatalog.SizePreset.normal.fontSize == nil && ItemCatalog.SizePreset.normal.iconSize == nil, "'보통' 은 기본값(키 없음)")
 
         if let binding = model.binding(for: model.slots(.leftDefault)[0].id, in: .leftDefault) {
             binding.wrappedValue.providers = ["claude"]
@@ -246,6 +272,7 @@ enum SelfTest {
         {"type": "shell", "command": "echo \"a/b\" | tr a A", "interval": 10},
         {"type": "marquee", "text": "안녕", "speed": 40, "width": 200},
         {"type": "image", "image": "sample.gif", "width": 60},
+        {"type": "app", "app": "com.microsoft.VSCode", "iconSize": 26, "title": "코드", "fontSize": 12},
         {"type": "space", "width": 16},
         {"type": "flexibleSpace"},
         {"type": "close"}
@@ -287,6 +314,18 @@ enum SelfTest {
         clear.longAction = ActionConfig(type: "shell", command: "open -a Terminal ~")
         demo.apps = ["com.apple.Terminal": [label, shell, clear, ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]]
 
+        // 개발 도구 바로가기 장면: 이 맥에 설치된 개발 도구 + 크기를 바꾼 버튼
+        var devDemo = config
+        var bigButton = ItemConfig(type: "button")
+        bigButton.title = "빌드"
+        bigButton.symbol = "hammer.fill"
+        bigButton.fontSize = 18
+        bigButton.iconSize = 28
+        bigButton.width = 110
+        bigButton.action = ActionConfig(type: "key", key: "b", modifiers: ["cmd"])
+        devDemo.defaultItems = Array(ItemCatalog.installedDevApps().prefix(10)).map { ItemCatalog.appItem($0.id) }
+            + [bigButton, ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]
+
         let outputDir = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
         prepareSampleGIF()
@@ -299,6 +338,7 @@ enum SelfTest {
             var dark = false
             var useDemo = false
             var scroll: String? = nil
+            var useDevDemo = false
         }
         let scenes = [
             Scene(name: "1-일반", tab: .general),
@@ -316,11 +356,14 @@ enum SelfTest {
             Scene(name: "13-예시-버튼-단축키", tab: .layout, item: 6, useDemo: true, scroll: "action"),
             Scene(name: "14-예시-터미널-셸명령", tab: .layout, list: .app("com.apple.Terminal"), item: 1, useDemo: true),
             Scene(name: "15-예시-터미널-버튼-길게누르기", tab: .layout, list: .app("com.apple.Terminal"), item: 2, useDemo: true, scroll: "longAction"),
+            Scene(name: "16-개발도구-바로가기", tab: .layout, item: 0, useDevDemo: true),
+            Scene(name: "17-개발도구-바로가기-크기", tab: .layout, item: 0, scroll: "size", useDevDemo: true),
+            Scene(name: "18-크기조절-버튼", tab: .layout, item: min(10, ItemCatalog.installedDevApps().count), scroll: "size", useDevDemo: true),
         ]
 
         var saved = 0
         for scene in scenes {
-            let model = SettingsModel(config: scene.useDemo ? demo : config, fileURL: nil)
+            let model = SettingsModel(config: scene.useDevDemo ? devDemo : (scene.useDemo ? demo : config), fileURL: nil)
             let root = SettingsView(
                 model: model,
                 tabState: SettingsTabState(scene.tab),
@@ -380,6 +423,41 @@ enum SelfTest {
             window.orderOut(nil)
         }
         return saved == scenes.count ? 0 : 1
+    }
+
+    /// 같은 아이템을 크기만 바꿔 나란히 놓은 줄
+    private static func sizeDemoItems() -> [ItemConfig] {
+        var items: [ItemConfig] = []
+        for size in [16.0, 22, 28] {
+            var app = ItemCatalog.appItem("com.apple.Terminal")
+            app.iconSize = size
+            items.append(app)
+        }
+        items.append(ItemConfig(type: "space"))
+        for preset in ItemCatalog.SizePreset.allCases {
+            var button = ItemConfig(type: "button")
+            button.title = preset.title
+            button.symbol = "hammer.fill"
+            button.fontSize = preset.fontSize
+            button.iconSize = preset.iconSize
+            items.append(button)
+        }
+        items.append(ItemConfig(type: "space"))
+        for size in [11.0, 15, 22] {
+            var clock = ItemCatalog.Kind.clock.makeItem(forLeftArea: true)
+            clock.fontSize = size
+            clock.width = nil
+            items.append(clock)
+        }
+        items.append(ItemConfig(type: "space"))
+        for width in [60.0, 140] {
+            var button = ItemConfig(type: "button")
+            button.title = "폭 \(Int(width))"
+            button.width = width
+            items.append(button)
+        }
+        items.append(ItemConfig(type: "flexibleSpace"))
+        return items
     }
 
     /// 예시 GIF 를 설정 폴더에 둔다 (실제 설치 때 앱이 만드는 것과 같은 위치)
@@ -443,6 +521,9 @@ enum SelfTest {
                           weather, ItemCatalog.Kind.stock.makeItem(forLeftArea: true), stockApple, shell, ItemConfig(type: "flexibleSpace")]),
             ("4-버튼-꾸미기", [ItemConfig(type: "escape")] + Array(examples[3...6]) + [terminal, red, label, ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]),
             ("5-예시모음", examples + [ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]),
+            ("6-개발도구-바로가기", Array(ItemCatalog.installedDevApps().prefix(16)).map { ItemCatalog.appItem($0.id) }
+                + [ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]),
+            ("7-크기-조절", sizeDemoItems()),
         ]
 
         final class BarBackground: NSView {

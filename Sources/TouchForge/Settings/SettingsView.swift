@@ -307,6 +307,40 @@ struct LayoutEditorView: View {
 
     private var addMenu: some View {
         Menu {
+            Section("앱 바로가기") {
+                let installed = ItemCatalog.installedDevApps()
+                Menu {
+                    if installed.isEmpty {
+                        Text("목록에 있는 개발 도구가 설치돼 있지 않아요")
+                    }
+                    ForEach(installed) { app in
+                        Button {
+                            selectedItem = model.insertItems([ItemCatalog.appItem(app.id)], to: list, after: selectedItem)
+                        } label: {
+                            if let icon = AppInfo.icon(for: app.id, size: 16) {
+                                Label { Text(app.title) } icon: { Image(nsImage: icon) }
+                            } else {
+                                Text(app.title)
+                            }
+                        }
+                    }
+                    if installed.count > 1 {
+                        Divider()
+                        Button("설치된 개발 도구 모두 넣기 (\(installed.count)개)") {
+                            selectedItem = model.insertItems(installed.map { ItemCatalog.appItem($0.id) }, to: list, after: selectedItem)
+                        }
+                    }
+                } label: {
+                    Label("개발 도구", systemImage: "hammer")
+                }
+                Button {
+                    if let id = AppInfo.chooseApp() {
+                        selectedItem = model.insertItems([ItemCatalog.appItem(id)], to: list, after: selectedItem)
+                    }
+                } label: {
+                    Label("다른 앱 선택…", systemImage: "folder")
+                }
+            }
             if list != .strip {
                 Section("예시") {
                     Button {
@@ -437,6 +471,10 @@ struct ItemRow: View {
             }
         }
         switch kind {
+        case .app:
+            let name = item.app.map { $0.contains("/") ? ($0 as NSString).lastPathComponent : AppInfo.name(for: $0) } ?? "앱 없음"
+            let size = item.iconSize.map { " · 아이콘 \(Int($0))pt" } ?? ""
+            return name + size
         case .usage:
             let style = ["wide": "넓게", "bars": "미니 막대", "text": "글자만"][(item.style ?? "bars").lowercased()] ?? "미니 막대"
             let providers = item.providers.map { $0.joined(separator: ", ") } ?? "모든 서비스"

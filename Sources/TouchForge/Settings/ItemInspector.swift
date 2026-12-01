@@ -94,21 +94,32 @@ struct ItemInspector: View {
 
             switch kind {
             case .usage: usageSection
+            case .app:
+                appSection
+                Section("눌렀을 때") {
+                    ActionEditor(action: $item.action, emptyHint: "기본: 이 앱 실행")
+                }
+                .id("action")
+                sizeSection(font: item.title != nil, icon: true)
+                lookSection
             case .button, .label:
                 contentSection(titleLabel: "글자")
                 actionSection
+                sizeSection(font: true, icon: (item.symbol ?? "").isEmpty == false || (item.image ?? "").isEmpty == false)
                 lookSection
             case .clock:
                 Section("시계") {
                     TextField("형식", text: $item.format.orEmpty, prompt: Text("HH:mm"))
                     Text("예: HH:mm → 14:05, M/d E HH:mm → 12/1 월 14:05").font(.caption).foregroundStyle(.secondary)
                 }
+                sizeSection(font: true, icon: false)
                 lookSection
             case .battery, .cpu, .memory:
                 Section("표시") {
                     TextField("앞에 붙일 글자", text: $item.title.orEmpty)
                     TextField("갱신 주기(초)", text: $item.interval.asText, prompt: Text("기본값"))
                 }
+                sizeSection(font: true, icon: false)
                 lookSection
             case .weather:
                 Section("날씨 (open-meteo)") {
@@ -117,6 +128,7 @@ struct ItemInspector: View {
                     TextField("갱신 주기(초)", text: $item.interval.asText, prompt: Text("900"))
                     TextField("앞에 붙일 글자", text: $item.title.orEmpty)
                 }
+                sizeSection(font: true, icon: false)
                 lookSection
             case .stock:
                 Section("주식 (야후 파이낸스)") {
@@ -124,6 +136,7 @@ struct ItemInspector: View {
                     TextField("표시 이름", text: $item.name.orEmpty)
                     TextField("갱신 주기(초)", text: $item.interval.asText, prompt: Text("300"))
                 }
+                sizeSection(font: true, icon: false)
                 lookSection
             case .shell:
                 Section("셸 명령") {
@@ -133,6 +146,7 @@ struct ItemInspector: View {
                     TextField("앞에 붙일 글자", text: $item.title.orEmpty)
                 }
                 actionSection
+                sizeSection(font: true, icon: false)
                 lookSection
             case .image:
                 Section("이미지 · GIF") {
@@ -141,8 +155,8 @@ struct ItemInspector: View {
                         Button("고르기…") { if let path = AppInfo.chooseImage() { item.image = path } }
                     }
                     Text("~/… 경로, 절대 경로, 또는 설정 폴더 기준 상대 경로(sample.gif)").font(.caption).foregroundStyle(.secondary)
-                    TextField("폭(pt)", text: $item.width.asText, prompt: Text("자동"))
                 }
+                sizeSection(font: false, icon: false)
                 actionSection
             case .marquee:
                 Section("흐르는 글자") {
@@ -150,10 +164,11 @@ struct ItemInspector: View {
                     TextField("속도(초당 pt)", text: $item.speed.asText, prompt: Text("30"))
                 }
                 actionSection
+                sizeSection(font: true, icon: false)
                 lookSection
             case .space:
                 Section("빈 칸") {
-                    TextField("폭(pt)", text: $item.width.asText, prompt: Text("16"))
+                    SliderRow(title: "폭", value: $item.width, defaultValue: 16, range: 4...200, unit: "pt", allowsAuto: false)
                 }
             case .flexibleSpace:
                 Section { Text("남는 폭을 모두 채워요. 뒤에 오는 아이템이 오른쪽 끝으로 밀려나요.").foregroundStyle(.secondary) }
@@ -188,7 +203,10 @@ struct ItemInspector: View {
             .pickerStyle(.radioGroup)
             Text(isLeftArea ? "왼쪽 빈 칸에는 '넓게'가 잘 맞아요." : "컨트롤 스트립은 좁아서 '미니 막대'나 '글자만'이 맞아요.")
                 .font(.caption).foregroundStyle(.secondary)
-            TextField("폭(pt)", text: $item.width.asText, prompt: Text("자동"))
+        }
+        Section("크기") {
+            SliderRow(title: "폭", value: $item.width, defaultValue: 390, range: 60...700, unit: "pt", allowsAuto: true)
+            Text("폭을 정하면 서비스 칸들이 그 폭을 나눠 써요.").font(.caption).foregroundStyle(.secondary)
         }
         Section("보여줄 서비스") {
             ForEach(ItemCatalog.usageProviders) { provider in
@@ -233,17 +251,98 @@ struct ItemInspector: View {
 
     @ViewBuilder private var lookSection: some View {
         Section("모양") {
-            TextField("폭(pt)", text: $item.width.asText, prompt: Text("자동"))
-            TextField("글자 크기", text: $item.fontSize.asText, prompt: Text("15"))
             ColorField(label: "글자 색", hex: $item.color)
             ColorField(label: "배경 색", hex: $item.bg, fallback: NSColor(white: 0.23, alpha: 1))
-            if kind == .button || kind == .label {
+            if kind == .button || kind == .label || kind == .app {
                 Toggle("키 모양 테두리", isOn: Binding(
-                    get: { item.bordered ?? (kind == .button) },
+                    get: { item.bordered ?? (kind == .button || kind == .app) },
                     set: { item.bordered = $0 }
                 ))
             }
         }
+    }
+
+    // MARK: 앱 바로가기
+
+    @ViewBuilder private var appSection: some View {
+        Section("앱") {
+            HStack(spacing: 10) {
+                if let app = item.app, let icon = AppInfo.icon(for: app, size: 32) {
+                    Image(nsImage: icon)
+                } else {
+                    Image(systemName: "questionmark.app").font(.title)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.app.map { $0.contains("/") ? ($0 as NSString).lastPathComponent : AppInfo.name(for: $0) } ?? "앱을 골라 주세요")
+                        .font(.headline)
+                    if let app = item.app, !app.contains("/"), AppInfo.url(for: app) == nil {
+                        Text("이 맥에서 찾을 수 없는 앱이에요").font(.caption).foregroundStyle(Color.orange)
+                    }
+                }
+                Spacer()
+                Menu("바꾸기") {
+                    let installed = ItemCatalog.installedDevApps()
+                    if !installed.isEmpty {
+                        Section("개발 도구") {
+                            ForEach(installed) { app in
+                                Button(app.title) { item.app = app.id }
+                            }
+                        }
+                    }
+                    Button("다른 앱 선택…") { if let id = AppInfo.chooseApp() { item.app = id } }
+                }
+                .fixedSize()
+            }
+            TextField("번들 ID 또는 .app 경로", text: $item.app.orEmpty, prompt: Text("com.microsoft.VSCode"))
+                .font(.body.monospaced())
+            Toggle("앱 이름도 표시", isOn: Binding(
+                get: { item.title != nil },
+                set: { item.title = $0 ? (item.app.map { AppInfo.name(for: $0) } ?? "") : nil }
+            ))
+            if item.title != nil {
+                TextField("표시할 이름", text: Binding(get: { item.title ?? "" }, set: { item.title = $0 }))
+            }
+        }
+    }
+
+    // MARK: 크기
+
+    /// 폭 · 글자 크기 · 아이콘 크기 + 작게/보통/크게
+    @ViewBuilder private func sizeSection(font: Bool, icon: Bool) -> some View {
+        Section("크기") {
+            SliderRow(title: "폭", value: $item.width, defaultValue: 80, range: 20...500, unit: "pt", allowsAuto: true)
+            if font {
+                SliderRow(title: "글자 크기", value: $item.fontSize, defaultValue: 15, range: 8...26, unit: "pt", allowsAuto: true)
+            }
+            if icon {
+                SliderRow(title: "아이콘 크기", value: $item.iconSize, defaultValue: 24, range: 12...30, unit: "pt", allowsAuto: true)
+            }
+            if font || icon {
+                HStack {
+                    Text("한 번에 맞추기")
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { currentPreset },
+                        set: { preset in
+                            if font { item.fontSize = preset.fontSize }
+                            if icon { item.iconSize = preset.iconSize }
+                        }
+                    )) {
+                        ForEach(ItemCatalog.SizePreset.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+            }
+            Text("터치바 높이는 30pt 로 정해져 있어요. 아이콘은 30pt 까지 커져요.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .id("size")
+    }
+
+    private var currentPreset: ItemCatalog.SizePreset {
+        ItemCatalog.SizePreset.allCases.first { $0.fontSize == item.fontSize && $0.iconSize == item.iconSize } ?? .normal
     }
 
     @ViewBuilder private var actionSection: some View {
@@ -342,5 +441,44 @@ struct ActionEditor: View {
                 action?.modifiers = list.isEmpty ? nil : list
             }
         )
+    }
+}
+
+// MARK: - 슬라이더 한 줄
+
+/// "자동"(키 없음) 또는 슬라이더 값. 자동을 끄면 기본값에서 시작한다
+struct SliderRow: View {
+    let title: String
+    @Binding var value: Double?
+    let defaultValue: Double
+    let range: ClosedRange<Double>
+    var unit: String = ""
+    var allowsAuto = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(value.map { "\(Int($0.rounded()))\(unit)" } ?? "자동")
+                    .font(.body.monospacedDigit())
+                    .foregroundStyle(value == nil ? Color.secondary : Color.primary)
+                if allowsAuto {
+                    Toggle("자동", isOn: Binding(
+                        get: { value == nil },
+                        set: { value = $0 ? nil : defaultValue }
+                    ))
+                    .toggleStyle(.checkbox)
+                }
+            }
+            Slider(
+                value: Binding(
+                    get: { min(max(value ?? defaultValue, range.lowerBound), range.upperBound) },
+                    set: { value = $0.rounded() }
+                ),
+                in: range
+            )
+            .disabled(allowsAuto && value == nil)
+        }
     }
 }

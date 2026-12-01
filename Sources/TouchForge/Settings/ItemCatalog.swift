@@ -3,7 +3,7 @@ import Foundation
 /// 설정 화면에서 고를 수 있는 아이템·동작 종류
 enum ItemCatalog {
     enum Kind: String, CaseIterable, Identifiable {
-        case usage, button, label, clock, battery, cpu, memory, weather, stock, shell, image, marquee
+        case usage, app, button, label, clock, battery, cpu, memory, weather, stock, shell, image, marquee
         case space, flexibleSpace, close, escape, defaults
 
         var id: String { rawValue }
@@ -11,6 +11,7 @@ enum ItemCatalog {
         var title: String {
             switch self {
             case .usage: return "구독 한도"
+            case .app: return "앱 바로가기"
             case .button: return "버튼"
             case .label: return "글자"
             case .clock: return "시계"
@@ -33,6 +34,7 @@ enum ItemCatalog {
         var symbol: String {
             switch self {
             case .usage: return "chart.bar.fill"
+            case .app: return "square.grid.2x2"
             case .button: return "rectangle.fill"
             case .label: return "textformat"
             case .clock: return "clock"
@@ -56,7 +58,7 @@ enum ItemCatalog {
         var group: Int {
             switch self {
             case .usage, .clock, .battery, .cpu, .memory, .weather, .stock, .shell: return 0   // 정보
-            case .button, .label, .image, .marquee: return 1                                      // 버튼·꾸미기
+            case .app, .button, .label, .image, .marquee: return 1                                // 버튼·꾸미기
             case .space, .flexibleSpace, .close, .escape, .defaults: return 2                      // 배치
             }
         }
@@ -67,6 +69,7 @@ enum ItemCatalog {
         static func from(_ type: String) -> Kind? {
             switch type.lowercased() {
             case "usage", "limitlens": return .usage
+            case "app", "launcher": return .app
             case "button": return .button
             case "label": return .label
             case "clock": return .clock
@@ -93,6 +96,8 @@ enum ItemCatalog {
             switch self {
             case .usage:
                 item.style = forLeftArea ? "wide" : "bars"
+            case .app:
+                item.app = "com.apple.Terminal"
             case .button:
                 item.title = "새 버튼"
                 item.action = ActionConfig(type: "launch", app: "com.apple.Terminal")
@@ -132,6 +137,87 @@ enum ItemCatalog {
                 break
             }
             return item
+        }
+    }
+
+    // MARK: 개발 도구 바로가기
+
+    /// 개발할 때 자주 쓰는 앱 (번들 ID). 설정 화면에는 이 맥에 설치된 것만 보여준다
+    static let devApps: [Choice] = [
+        // 터미널
+        Choice(id: "com.apple.Terminal", title: "터미널"),
+        Choice(id: "com.googlecode.iterm2", title: "iTerm"),
+        Choice(id: "dev.warp.Warp-Stable", title: "Warp"),
+        Choice(id: "com.mitchellh.ghostty", title: "Ghostty"),
+        // 에디터 · IDE
+        Choice(id: "com.microsoft.VSCode", title: "Visual Studio Code"),
+        Choice(id: "com.todesktop.230313mxl4w4u92", title: "Cursor"),
+        Choice(id: "dev.zed.Zed", title: "Zed"),
+        Choice(id: "com.apple.dt.Xcode", title: "Xcode"),
+        Choice(id: "com.jetbrains.intellij", title: "IntelliJ IDEA"),
+        Choice(id: "com.jetbrains.intellij.ce", title: "IntelliJ IDEA CE"),
+        Choice(id: "com.jetbrains.pycharm", title: "PyCharm"),
+        Choice(id: "com.jetbrains.pycharm.ce", title: "PyCharm CE"),
+        Choice(id: "com.jetbrains.WebStorm", title: "WebStorm"),
+        Choice(id: "com.google.android.studio", title: "Android Studio"),
+        Choice(id: "com.sublimetext.4", title: "Sublime Text"),
+        // AI
+        Choice(id: "com.anthropic.claudefordesktop", title: "Claude"),
+        Choice(id: "com.openai.chat", title: "ChatGPT"),
+        // 브라우저
+        Choice(id: "com.google.Chrome", title: "Chrome"),
+        Choice(id: "com.naver.Whale", title: "웨일"),
+        Choice(id: "com.apple.Safari", title: "Safari"),
+        Choice(id: "company.thebrowser.Browser", title: "Arc"),
+        // 도구
+        Choice(id: "com.github.GitHubClient", title: "GitHub Desktop"),
+        Choice(id: "com.docker.docker", title: "Docker"),
+        Choice(id: "com.postmanlabs.mac", title: "Postman"),
+        Choice(id: "com.tinyapp.TablePlus", title: "TablePlus"),
+        Choice(id: "com.figma.Desktop", title: "Figma"),
+        Choice(id: "notion.id", title: "Notion"),
+        Choice(id: "com.tinyspeck.slackmacgap", title: "Slack"),
+        Choice(id: "com.hnc.Discord", title: "Discord"),
+        Choice(id: "com.apple.ActivityMonitor", title: "활성 상태 보기"),
+        Choice(id: "com.apple.finder", title: "Finder"),
+    ]
+
+    /// 이 맥에 설치된 개발 도구만
+    static func installedDevApps() -> [Choice] {
+        devApps.filter { AppInfo.url(for: $0.id) != nil }
+    }
+
+    /// 앱 바로가기 아이템 하나
+    static func appItem(_ bundleID: String) -> ItemConfig {
+        var item = ItemConfig(type: "app")
+        item.app = bundleID
+        return item
+    }
+
+    /// 크기 한 번에 맞추기 (글자 크기, 아이콘 크기). nil 은 기본값
+    enum SizePreset: String, CaseIterable, Identifiable {
+        case small, normal, large
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .small: return "작게"
+            case .normal: return "보통"
+            case .large: return "크게"
+            }
+        }
+        var fontSize: Double? {
+            switch self {
+            case .small: return 12
+            case .normal: return nil
+            case .large: return 18
+            }
+        }
+        var iconSize: Double? {
+            switch self {
+            case .small: return 16
+            case .normal: return nil
+            case .large: return 28
+            }
         }
     }
 
