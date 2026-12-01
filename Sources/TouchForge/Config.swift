@@ -11,12 +11,24 @@ struct TouchForgeConfig: Codable {
     var passthrough: [String]?
     /// true 면 오른쪽 시스템 컨트롤 스트립까지 덮고 터치바 전체를 사용한다
     var hideControlStrip: Bool?
-    /// 기본 터치바 구성 (JSON 키: "default")
+    /// 기본 터치바 구성 = "왼쪽 빈 칸" 구성 (JSON 키: "default")
     var defaultItems: [ItemConfig]
+    /// "터치바 전체 덮기" 구성 (JSON 키: "fullBar"). 비어 있으면 왼쪽 빈 칸 구성을 쓴다
+    var fullBarItems: [ItemConfig]?
     /// 앱별 프리셋. 키는 번들 ID (예: "com.apple.Safari")
     var apps: [String: [ItemConfig]]?
 
     var isStripMode: Bool { (mode ?? "full").lowercased() == "strip" }
+
+    /// 컨트롤 스트립까지 덮는 방식이면 "전체 덮기" 구성을 쓴다
+    /// (전체 덮기 모드, 또는 컨트롤 스트립 모드에서 아이콘을 눌러 연 터치바)
+    var usesFullBarLayout: Bool { hideControlStrip ?? true }
+
+    /// 지금 표시 방식에서 쓰는 기본 구성
+    var baseItems: [ItemConfig] {
+        if usesFullBarLayout, let fullBarItems, !fullBarItems.isEmpty { return fullBarItems }
+        return defaultItems
+    }
 
     /// 예전 버전 기본값이던 "컨트롤 스트립에만" 설정을 지금 기본인 "왼쪽 빈 칸" 으로 옮긴 설정.
     /// 애플 컨트롤 스트립은 그대로 두고, 왼쪽 빈 칸에 TouchForge 가 바로 뜬다.
@@ -40,6 +52,7 @@ struct TouchForgeConfig: Codable {
         case passthrough
         case hideControlStrip
         case defaultItems = "default"
+        case fullBarItems = "fullBar"
         case apps
     }
 }

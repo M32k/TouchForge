@@ -146,10 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let items: [ItemConfig]
         if let bundleID = frontmostBundleID, let appItems = config.apps?[bundleID] {
             key = bundleID
-            items = expandDefaults(appItems, defaults: config.defaultItems)
+            items = expandDefaults(appItems, defaults: config.baseItems)
         } else {
-            key = "default"
-            items = config.defaultItems
+            key = config.usesFullBarLayout && !(config.fullBarItems ?? []).isEmpty ? "fullBar" : "default"
+            items = config.baseItems
         }
         let hideStrip = config.hideControlStrip ?? true
 
