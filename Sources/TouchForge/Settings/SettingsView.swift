@@ -175,6 +175,7 @@ struct LayoutEditorView: View {
                     listLabel("왼쪽 빈 칸", "rectangle.lefthalf.inset.filled", .leftDefault)
                     listLabel("전체 덮기", "rectangle.inset.filled", .fullBar)
                     listLabel("컨트롤 스트립", "rectangle.righthalf.inset.filled", .strip)
+                    listLabel("예외 앱일 때", "music.note", .passthroughStrip)
                 }
                 Section("앱별 프리셋") {
                     if model.presetApps.isEmpty {
@@ -219,7 +220,12 @@ struct LayoutEditorView: View {
 
     /// 지금 표시 방식에서 쓰이는 구성에는 "사용 중" 표시
     private func listLabel(_ title: String, _ symbol: String, _ key: BarListKey) -> some View {
-        let inUse = key == .strip ? model.displayMode == .stripOnly : model.activeList == key
+        let inUse: Bool
+        switch key {
+        case .strip: inUse = model.displayMode == .stripOnly
+        case .passthroughStrip: inUse = model.displayMode != .stripOnly && !model.passthrough.isEmpty && !model.slots(.passthroughStrip).isEmpty
+        default: inUse = model.activeList == key
+        }
         return HStack {
             Label(title, systemImage: symbol)
             Spacer()
@@ -247,16 +253,16 @@ struct LayoutEditorView: View {
             notice
 
             BarPreview(
-                items: list == .strip ? slots.map(\.item) : slots.map(\.item).flatMap(expandDefaults),
+                items: isStripList ? slots.map(\.item) : slots.map(\.item).flatMap(expandDefaults),
                 layout: previewLayout,
-                selectedIndex: (list == .strip || !containsDefaults(slots)) ? selectedIndex : nil,
-                onSelect: { index in if slots.indices.contains(index), !containsDefaults(slots) || list == .strip { selectedItem = slots[index].id } }
+                selectedIndex: (isStripList || !containsDefaults(slots)) ? selectedIndex : nil,
+                onSelect: { index in if slots.indices.contains(index), !containsDefaults(slots) || isStripList { selectedItem = slots[index].id } }
             )
 
             HStack {
                 addMenu
                 Spacer()
-                if list != .strip, let onPreviewOnTouchBar {
+                if !isStripList, let onPreviewOnTouchBar {
                     Button {
                         onPreviewOnTouchBar(model.expandedItems(list))
                     } label: {
@@ -284,6 +290,9 @@ struct LayoutEditorView: View {
             case .fullBar:
                 Text("전체 덮기").font(.title3.bold())
                 Text("표시 방식이 「전체 덮기」일 때, 또는 「컨트롤 스트립」 방식에서 아이콘을 눌러 열었을 때 터치바 전체에 띄울 구성이에요. 볼륨 · 밝기 버튼도 직접 넣을 수 있어요.").foregroundStyle(.secondary)
+            case .passthroughStrip:
+                Text("예외 앱일 때").font(.title3.bold())
+                Text("웨일 · Safari 같은 예외 앱이 앞에 있어 애플 터치바가 나오는 동안, 오른쪽 애플 컨트롤 스트립 안에 넣어 둘 작은 아이템이에요. 기본은 재생 중인 곡 이름 한 칸(누르면 재생/일시정지, 길게 누르면 다음 곡)이에요. 다 지우면 아무것도 넣지 않아요.").foregroundStyle(.secondary)
             case .strip:
                 Text("컨트롤 스트립").font(.title3.bold())
                 Text("오른쪽 애플 컨트롤 스트립 안에 끼워 넣을 작은 아이템이에요. 자리가 좁아서 2~3개가 알맞아요.").foregroundStyle(.secondary)
@@ -305,6 +314,10 @@ struct LayoutEditorView: View {
                 NoticeView(text: "지금 표시 방식(\(model.displayMode.title))에서는 이 구성이 쓰이지 않아요.",
                            actionTitle: "이 방식으로 바꾸기") { model.displayMode = mode }
             }
+        case .passthroughStrip where model.displayMode == .stripOnly:
+            NoticeView(text: "「컨트롤 스트립에만」 방식에서는 항상 「컨트롤 스트립」 구성이 들어가서 이 구성은 쓰이지 않아요.")
+        case .passthroughStrip where model.passthrough.isEmpty:
+            NoticeView(text: "예외 앱이 하나도 없어서 지금은 쓰이지 않아요. 예외 앱 탭에서 웨일 · Safari 같은 앱을 넣으면 쓰여요.")
         case .app(let bundleID) where model.passthrough.contains(bundleID):
             NoticeView(text: "이 앱은 예외 앱 목록에 있어서 이 프리셋 대신 애플 터치바가 나와요.",
                        actionTitle: "예외 목록에서 빼기") { model.removePassthrough(bundleID) }
@@ -315,7 +328,7 @@ struct LayoutEditorView: View {
 
     private var previewLayout: BarPreview.Layout {
         switch list {
-        case .strip: return .controlStrip
+        case .strip, .passthroughStrip: return .controlStrip
         case .leftDefault: return .leftArea(controlStrip: true)
         case .fullBar: return .leftArea(controlStrip: false)
         case .app:
@@ -323,6 +336,9 @@ struct LayoutEditorView: View {
                 ? .leftArea(controlStrip: false) : .leftArea(controlStrip: true)
         }
     }
+
+    /// 컨트롤 스트립 안에 들어가는 좁은 목록
+    private var isStripList: Bool { list == .strip || list == .passthroughStrip }
 
     private func containsDefaults(_ slots: [BarSlot]) -> Bool {
         slots.contains { $0.item.type.lowercased() == "defaults" }
@@ -369,7 +385,7 @@ struct LayoutEditorView: View {
                     Label("다른 앱 선택…", systemImage: "folder")
                 }
             }
-            if list != .strip {
+            if !isStripList {
                 Section("예시") {
                     Button {
                         selectedItem = model.addExamples(to: list)
@@ -458,7 +474,7 @@ struct LayoutEditorView: View {
 
     @ViewBuilder private var inspector: some View {
         if let id = selectedItem, let binding = model.binding(for: id, in: list) {
-            ItemInspector(item: binding, isLeftArea: list != .strip, scrollTarget: inspectorScroll)
+            ItemInspector(item: binding, isLeftArea: !isStripList, scrollTarget: inspectorScroll)
                 .id(id)
         } else {
             VStack(spacing: 8) {
@@ -585,7 +601,7 @@ struct ExceptionsTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("예외 앱").font(.title3.bold())
-            Text("여기 있는 앱이 앞에 있으면 TouchForge 가 물러나고 애플 터치바가 그대로 나와요. 웨일 · Safari 처럼 자기 터치바 버튼이 있는 앱을 넣어 두세요. (표시 방식이 '왼쪽 빈 칸' 이나 '전체 덮기' 일 때 쓰여요)")
+            Text("여기 있는 앱이 앞에 있으면 TouchForge 가 물러나고 애플 터치바가 그대로 나와요. 웨일 · Safari 처럼 자기 터치바 버튼이 있는 앱을 넣어 두세요. (표시 방식이 '왼쪽 빈 칸' 이나 '전체 덮기' 일 때 쓰여요) 그동안에도 오른쪽 컨트롤 스트립 안에는 재생 중인 곡 칸이 들어가요 — 터치바 구성 → 「예외 앱일 때」 에서 바꿀 수 있어요.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 

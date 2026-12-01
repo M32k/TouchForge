@@ -26,6 +26,7 @@ enum ConfigCodec {
 enum BarListKey: Hashable {
     case leftDefault          // 기본(왼쪽 영역) — JSON "default"
     case fullBar              // 터치바 전체 덮기 — JSON "fullBar"
+    case passthroughStrip     // 예외 앱일 때 컨트롤 스트립 — JSON "passthroughStrip"
     case strip                // 컨트롤 스트립 — JSON "strip"
     case app(String)          // 앱별 프리셋 — JSON "apps"[번들 ID]
 }
@@ -118,6 +119,7 @@ final class SettingsModel: ObservableObject {
         var newLists: [BarListKey: [BarSlot]] = [
             .leftDefault: config.defaultItems.map { BarSlot(item: $0) },
             .fullBar: (config.fullBarItems ?? []).map { BarSlot(item: $0) },
+            .passthroughStrip: config.effectivePassthroughStrip.map { BarSlot(item: $0) },
             .strip: (config.strip ?? []).map { BarSlot(item: $0) },
         ]
         let apps = config.apps ?? [:]
@@ -136,6 +138,8 @@ final class SettingsModel: ObservableObject {
         result.defaultItems = (lists[.leftDefault] ?? []).map(\.item)
         let fullBar = (lists[.fullBar] ?? []).map(\.item)
         result.fullBarItems = fullBar.isEmpty ? nil : fullBar
+        // 빈 목록이면 "넣지 않기" 로 저장 (nil 은 기본값이라 다시 음악 칸이 생긴다)
+        result.passthroughStrip = (lists[.passthroughStrip] ?? []).map(\.item)
         let strip = (lists[.strip] ?? []).map(\.item)
         result.strip = strip
         var apps: [String: [ItemConfig]] = [:]
@@ -244,7 +248,7 @@ final class SettingsModel: ObservableObject {
         case .leftDefault: return .leftArea
         case .fullBar: return .fullBar
         case .strip: return .stripOnly
-        case .app: return nil
+        case .passthroughStrip, .app: return nil
         }
     }
 
@@ -274,7 +278,7 @@ final class SettingsModel: ObservableObject {
 
     @discardableResult
     func addItem(_ type: ItemCatalog.Kind, to key: BarListKey, after selected: BarSlot.ID? = nil) -> BarSlot.ID {
-        let slot = BarSlot(item: type.makeItem(forLeftArea: key != .strip))
+        let slot = BarSlot(item: type.makeItem(forLeftArea: key != .strip && key != .passthroughStrip))
         var list = lists[key] ?? []
         if let selected, let index = list.firstIndex(where: { $0.id == selected }) {
             list.insert(slot, at: index + 1)

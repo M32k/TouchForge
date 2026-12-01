@@ -120,6 +120,20 @@ enum SelfTest {
         check(model.slots(.fullBar).map(\.item.type) == ["usage", "close"], "왼쪽 빈 칸 구성을 전체 덮기로 복사해 온다")
         let built = model.buildConfig()
         check(built.fullBarItems?.count == 2 && built.defaultItems.count == 2, "두 구성이 따로 저장된다")
+        // 예외 앱일 때 컨트롤 스트립
+        check(TouchForgeConfig(defaultItems: []).effectivePassthroughStrip.first?.type == "nowPlaying", "예외 앱일 때 기본으로 컨트롤 스트립에 재생 중인 곡 칸이 들어간다")
+        check(model.slots(.passthroughStrip).first?.item.type == "nowPlaying", "설정 창 「예외 앱일 때」 목록에 기본 음악 칸이 보인다")
+        for slot in model.slots(.passthroughStrip) { model.removeItem(slot.id, from: .passthroughStrip) }
+        let off = model.buildConfig()
+        check(off.passthroughStrip?.isEmpty == true && off.effectivePassthroughStrip.isEmpty, "다 지우면 예외 앱에서 아무것도 넣지 않는다")
+        if let data = try? ConfigCodec.encode(off), let again = try? ConfigCodec.decode(data) {
+            check(again.passthroughStrip?.isEmpty == true, "「넣지 않기」가 저장했다 다시 읽어도 유지된다")
+        } else {
+            check(false, "「넣지 않기」가 저장했다 다시 읽어도 유지된다")
+        }
+        _ = model.addItem(.nowPlaying, to: .passthroughStrip)
+        check(model.slots(.passthroughStrip).first?.item.style == "icon", "컨트롤 스트립에 넣는 음악 칸은 좁은 모양")
+
         model.addPreset("com.apple.Terminal")
         model.displayMode = .fullBar
         _ = model.addItem(.clock, to: .fullBar)
@@ -538,6 +552,7 @@ enum SelfTest {
             Scene(name: "23-구성-전체덮기", tab: .layout, list: .fullBar, item: 5, custom: fullDemo),
             Scene(name: "24-구성-왼쪽빈칸-안쓰임", tab: .layout, list: .leftDefault, item: 0, custom: fullDemo),
             Scene(name: "25-구독한도-설정", tab: .usage, realUsage: true),
+            Scene(name: "26-구성-예외앱일때", tab: .layout, list: .passthroughStrip, item: 0),
         ]
 
         var saved = 0
