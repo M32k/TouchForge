@@ -135,6 +135,27 @@ enum ItemCatalog {
         }
     }
 
+    /// "예시 모음 넣기" 로 한 번에 넣는 아이템들 (구독 한도 말고 다른 기능을 바로 써 볼 수 있게)
+    static func exampleItems() -> [ItemConfig] {
+        let clock = Kind.clock.makeItem(forLeftArea: true)
+        let weather = Kind.weather.makeItem(forLeftArea: true)
+        let stock = Kind.stock.makeItem(forLeftArea: true)
+        var gif = Kind.image.makeItem(forLeftArea: true)
+        gif.width = nil   // 그림 비율대로
+        var marquee = Kind.marquee.makeItem(forLeftArea: true)
+        marquee.text = "TouchForge — 터치바를 내 마음대로"
+        marquee.width = 160
+        var safari = ItemConfig(type: "button")
+        safari.symbol = "safari"
+        safari.action = ActionConfig(type: "launch", app: "com.apple.Safari")
+        var newTab = ItemConfig(type: "button")
+        newTab.title = "새 탭"
+        newTab.symbol = "plus"
+        newTab.bg = "#20C997"
+        newTab.action = ActionConfig(type: "key", key: "t", modifiers: ["cmd"])
+        return [clock, weather, stock, gif, marquee, safari, newTab]
+    }
+
     /// 버튼 동작 종류
     enum ActionKind: String, CaseIterable, Identifiable {
         case none = ""

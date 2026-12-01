@@ -248,16 +248,28 @@ final class SettingsModel: ObservableObject {
         if let selected, let index = list.firstIndex(where: { $0.id == selected }) {
             list.insert(slot, at: index + 1)
         } else {
-            // 맨 끝의 « 접기 버튼 앞에 넣는다 (있으면)
-            if let closeIndex = list.lastIndex(where: { ["close", "minimize"].contains($0.item.type.lowercased()) }),
-               closeIndex == list.count - 1 {
-                list.insert(slot, at: closeIndex)
-            } else {
-                list.append(slot)
-            }
+            list.insert(slot, at: Self.appendIndex(list))
         }
         lists[key] = list
         return slot.id
+    }
+
+    /// 예시 모음(시계·날씨·주식·GIF·흐르는 글자·버튼)을 한 번에 넣는다. 첫 아이템 ID 를 돌려준다
+    @discardableResult
+    func addExamples(to key: BarListKey) -> BarSlot.ID? {
+        let slots = ItemCatalog.exampleItems().map { BarSlot(item: $0) }
+        var list = lists[key] ?? []
+        list.insert(contentsOf: slots, at: Self.appendIndex(list))
+        lists[key] = list
+        return slots.first?.id
+    }
+
+    /// 새 아이템을 넣을 자리: 맨 끝의 « 접기 버튼과 그 앞의 '남는 폭 채우기' 빈 칸보다 앞
+    private static func appendIndex(_ list: [BarSlot]) -> Int {
+        var index = list.count
+        if index > 0, ["close", "minimize"].contains(list[index - 1].item.type.lowercased()) { index -= 1 }
+        if index > 0, ["flexiblespace", "flexible"].contains(list[index - 1].item.type.lowercased()) { index -= 1 }
+        return index
     }
 
     func removeItem(_ id: BarSlot.ID, from key: BarListKey) {

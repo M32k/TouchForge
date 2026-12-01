@@ -108,18 +108,21 @@ enum SelfTest {
         let clock = model.addItem(.clock, to: .leftDefault)
         let left = model.slots(.leftDefault)
         check(left.count == leftBefore + 1, "왼쪽에 아이템 추가")
-        check(left.last?.item.type == "close" && left[left.count - 2].id == clock, "새 아이템은 맨 끝 « 버튼 앞에 들어간다")
+        check(left.count >= 3 && left[left.count - 3].id == clock && left[left.count - 2].item.type == "flexibleSpace" && left.last?.item.type == "close",
+              "새 아이템은 '남는 폭 채우기'와 « 버튼 앞에 들어간다")
         check(model.slots(.leftDefault).first(where: { $0.id == clock })?.item.format == "HH:mm", "시계 기본 형식은 HH:mm")
 
         let stripUsage = model.addItem(.usage, to: .strip)
         check(model.slots(.strip).first(where: { $0.id == stripUsage })?.item.style == "bars", "컨트롤 스트립에 넣는 구독 한도는 미니 막대")
         check(model.slots(.leftDefault).first?.item.style == "wide", "왼쪽 구독 한도는 넓게")
 
+        let indexBefore = model.slots(.leftDefault).firstIndex { $0.id == clock } ?? -1
         model.moveItem(clock, in: .leftDefault, by: -1)
         let movedIndex = model.slots(.leftDefault).firstIndex { $0.id == clock }
-        check(movedIndex == leftBefore - 2, "아이템을 앞으로 옮기기")
+        check(movedIndex == indexBefore - 1, "아이템을 앞으로 옮기기")
+        let firstID = model.slots(.leftDefault).first?.id
         model.moveItems(in: .leftDefault, from: IndexSet(integer: 0), to: model.slots(.leftDefault).count)
-        check(model.slots(.leftDefault).last?.item.type == "usage", "끌어서 순서 바꾸기")
+        check(model.slots(.leftDefault).last?.id == firstID, "끌어서 순서 바꾸기")
         model.moveItems(in: .leftDefault, from: IndexSet(integer: model.slots(.leftDefault).count - 1), to: 0)
 
         if let copy = model.duplicateItem(clock, in: .leftDefault) {
@@ -130,6 +133,23 @@ enum SelfTest {
         }
         model.removeItem(clock, from: .leftDefault)
         check(model.slots(.leftDefault).count == leftBefore, "아이템 삭제")
+
+        // 예시 모음
+        if let firstExample = model.addExamples(to: .leftDefault) {
+            let slots = model.slots(.leftDefault)
+            let types = slots.map { $0.item.type }
+            check(slots.count == leftBefore + 7, "예시 모음 7개 넣기")
+            check(slots[1].id == firstExample && types.suffix(2) == ["flexibleSpace", "close"],
+                  "예시 모음은 구독 한도 뒤, 빈 칸·« 앞에 들어간다")
+            check(Array(types[1...7]) == ["clock", "weather", "stock", "image", "marquee", "button", "button"], "예시 모음 순서")
+            check(slots[5].item.text?.isEmpty == false && slots[6].item.action?.type == "launch" && slots[7].item.action?.modifiers == ["cmd"],
+                  "예시 모음의 글자·버튼 동작")
+            for slot in slots[1...7] { model.removeItem(slot.id, from: .leftDefault) }
+            check(model.slots(.leftDefault).count == leftBefore, "예시 모음 지우기")
+        } else {
+            check(false, "예시 모음 넣기")
+        }
+        check(ItemCatalog.exampleItems().allSatisfy { ItemCatalog.Kind.from($0.type) != nil }, "예시 모음은 모두 지원하는 종류")
 
         if let binding = model.binding(for: model.slots(.leftDefault)[0].id, in: .leftDefault) {
             binding.wrappedValue.providers = ["claude"]
@@ -252,6 +272,21 @@ enum SelfTest {
         newTab.action = ActionConfig(type: "key", key: "t", modifiers: ["cmd"])
         config.apps = ["com.apple.Terminal": [ItemConfig(type: "defaults"), newTab]]
 
+        // 예시용 설정: 왼쪽에 예시 모음, 터미널 프리셋에 셸 명령·글자·버튼
+        var demo = config
+        demo.defaultItems = ItemCatalog.exampleItems() + [ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]
+        var shell = ItemCatalog.Kind.shell.makeItem(forLeftArea: true)
+        shell.title = "⏱"
+        shell.command = "date +%H:%M:%S"
+        shell.interval = 1
+        var label = ItemConfig.label("터미널", color: "#FFD60A")
+        label.fontSize = 13
+        var clear = ItemConfig(type: "button")
+        clear.title = "화면 지우기"
+        clear.action = ActionConfig(type: "key", key: "k", modifiers: ["cmd"])
+        clear.longAction = ActionConfig(type: "shell", command: "open -a Terminal ~")
+        demo.apps = ["com.apple.Terminal": [label, shell, clear, ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]]
+
         let outputDir = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
@@ -261,6 +296,7 @@ enum SelfTest {
             var list: BarListKey = .leftDefault
             var item: Int? = nil
             var dark = false
+            var useDemo = false
         }
         let scenes = [
             Scene(name: "1-일반", tab: .general),
@@ -269,11 +305,20 @@ enum SelfTest {
             Scene(name: "4-구성-컨트롤스트립", tab: .layout, list: .strip, item: 0),
             Scene(name: "5-예외앱", tab: .exceptions),
             Scene(name: "6-구성-다크모드", tab: .layout, list: .leftDefault, item: 0, dark: true),
+            Scene(name: "7-예시-시계", tab: .layout, item: 0, useDemo: true),
+            Scene(name: "8-예시-날씨", tab: .layout, item: 1, useDemo: true),
+            Scene(name: "9-예시-주식", tab: .layout, item: 2, useDemo: true),
+            Scene(name: "10-예시-GIF", tab: .layout, item: 3, useDemo: true),
+            Scene(name: "11-예시-흐르는글자", tab: .layout, item: 4, useDemo: true),
+            Scene(name: "12-예시-버튼-앱실행", tab: .layout, item: 5, useDemo: true),
+            Scene(name: "13-예시-버튼-단축키", tab: .layout, item: 6, useDemo: true),
+            Scene(name: "14-예시-터미널-셸명령", tab: .layout, list: .app("com.apple.Terminal"), item: 1, useDemo: true),
+            Scene(name: "15-예시-터미널-버튼-길게누르기", tab: .layout, list: .app("com.apple.Terminal"), item: 2, useDemo: true),
         ]
 
         var saved = 0
         for scene in scenes {
-            let model = SettingsModel(config: config, fileURL: nil)
+            let model = SettingsModel(config: scene.useDemo ? demo : config, fileURL: nil)
             let root = SettingsView(
                 model: model,
                 tabState: SettingsTabState(scene.tab),
@@ -287,7 +332,8 @@ enum SelfTest {
             window.title = "TouchForge 설정"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.appearance = NSAppearance(named: scene.dark ? .darkAqua : .aqua)
-            window.setContentSize(NSSize(width: 980, height: 700))
+            // 예시 장면은 아래쪽 '눌렀을 때' 설정까지 보이게 키운다
+            window.setContentSize(NSSize(width: 980, height: scene.useDemo ? 980 : 700))
             window.center()
             window.orderFrontRegardless()
 
@@ -332,5 +378,142 @@ enum SelfTest {
             window.orderOut(nil)
         }
         return saved == scenes.count ? 0 : 1
+    }
+
+    // MARK: - 실제 위젯 그리기
+
+    /// 터치바 아이템을 실제 TouchForge 코드(ItemFactory·위젯)로 만들어 터치바 크기로 그린다.
+    /// 시계·CPU·메모리·날씨·주식·셸 명령은 빌드 서버의 실제 값, 구독 한도만 예시 값.
+    static func renderBars(to directory: String) -> Int32 {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.finishLaunching()
+
+        let outputDir = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+        // 예시 GIF 를 설정 폴더에 둔다 (실제 설치 때와 같은 위치)
+        try? FileManager.default.createDirectory(at: ConfigPaths.directory, withIntermediateDirectories: true)
+        let gifURL = ConfigPaths.directory.appendingPathComponent("sample.gif")
+        if !FileManager.default.fileExists(atPath: gifURL.path), let gif = DefaultConfig.sampleGIF {
+            try? gif.write(to: gifURL)
+        }
+        // 구독 한도는 예시 값 (빌드 서버에는 로그인된 계정이 없다)
+        UsageCache.shared.set(SnapshotBundle.sample.snapshots, updatedAt: Date())
+
+        func usage(_ style: String) -> ItemConfig {
+            var item = ItemConfig(type: "usage")
+            item.style = style
+            return item
+        }
+        var clockDate = ItemCatalog.Kind.clock.makeItem(forLeftArea: true)
+        clockDate.format = "M/d E"
+        clockDate.width = 70
+        var weather = ItemCatalog.Kind.weather.makeItem(forLeftArea: true)
+        weather.latitude = 35.10
+        weather.longitude = 129.04
+        weather.title = "부산"
+        var stockApple = ItemCatalog.Kind.stock.makeItem(forLeftArea: true)
+        stockApple.ticker = "AAPL"
+        stockApple.name = "애플"
+        var shell = ItemCatalog.Kind.shell.makeItem(forLeftArea: true)
+        shell.title = "⏱"
+        shell.command = "date +%H:%M:%S"
+        var terminal = ItemConfig(type: "button")
+        terminal.title = "터미널"
+        terminal.symbol = "terminal"
+        var label = ItemConfig.label("글자", color: "#FFD60A")
+        label.fontSize = 13
+        var red = ItemConfig(type: "button")
+        red.title = "녹화"
+        red.symbol = "record.circle"
+        red.bg = "#FF453A"
+        let examples = ItemCatalog.exampleItems()
+
+        let rows: [(name: String, items: [ItemConfig])] = [
+            ("1-구독한도-넓게", [usage("wide"), ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]),
+            ("2-구독한도-미니막대-글자만", [usage("bars"), ItemConfig(type: "space"), usage("text"), ItemConfig(type: "flexibleSpace")]),
+            ("3-정보위젯", [ItemCatalog.Kind.clock.makeItem(forLeftArea: true), clockDate, ItemCatalog.Kind.battery.makeItem(forLeftArea: true),
+                          ItemCatalog.Kind.cpu.makeItem(forLeftArea: true), ItemCatalog.Kind.memory.makeItem(forLeftArea: true),
+                          weather, ItemCatalog.Kind.stock.makeItem(forLeftArea: true), stockApple, shell, ItemConfig(type: "flexibleSpace")]),
+            ("4-버튼-꾸미기", [ItemConfig(type: "escape")] + Array(examples[3...6]) + [terminal, red, label, ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]),
+            ("5-예시모음", examples + [ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]),
+        ]
+
+        final class BarBackground: NSView {
+            override func draw(_ dirtyRect: NSRect) {
+                NSColor.black.setFill()
+                bounds.fill()
+            }
+        }
+
+        let barSize = NSSize(width: 1085, height: 30)
+        var windows: [(name: String, window: NSWindow, view: NSView)] = []
+        var widgets: [BarWidget] = []
+        for (rowIndex, row) in rows.enumerated() {
+            let container = BarBackground(frame: NSRect(origin: .zero, size: barSize))
+            let stack = NSStackView()
+            stack.orientation = .horizontal
+            stack.spacing = 6
+            stack.alignment = .centerY
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 6),
+                stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
+                stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            ])
+            for (index, config) in row.items.enumerated() {
+                let view: NSView
+                switch config.type.lowercased() {
+                case "flexiblespace":
+                    let spacer = NSView()
+                    spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+                    spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+                    view = spacer
+                default:
+                    let built = ItemFactory.make(config, identifier: NSTouchBarItem.Identifier("render.\(rowIndex).\(index)"))
+                    if let widget = built.widget { widgets.append(widget) }
+                    guard let itemView = (built.item as? NSCustomTouchBarItem)?.view else { continue }
+                    view = itemView
+                    view.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+                }
+                view.translatesAutoresizingMaskIntoConstraints = false
+                view.heightAnchor.constraint(equalToConstant: 30).isActive = true
+                stack.addArrangedSubview(view)
+            }
+            let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 40, y: 80 + rowIndex * 50), size: barSize),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.contentView = container
+            window.orderFrontRegardless()
+            windows.append((name: row.name, window: window, view: container as NSView))
+        }
+
+        widgets.forEach { $0.start() }
+        // 날씨·주식은 인터넷에서 받아 오므로 조금 기다린다
+        RunLoop.main.run(until: Date().addingTimeInterval(9))
+
+        var saved = 0
+        for entry in windows {
+            entry.window.displayIfNeeded()
+            let view = entry.view
+            let scale: CGFloat = 2
+            guard let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale), pixelsHigh: Int(view.bounds.height * scale),
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ) else { continue }
+            rep.size = view.bounds.size
+            view.cacheDisplay(in: view.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                let url = outputDir.appendingPathComponent("\(entry.name).png")
+                if (try? png.write(to: url)) != nil {
+                    saved += 1
+                    print("✓ \(entry.name).png")
+                }
+            }
+        }
+        widgets.forEach { $0.stop() }
+        return saved == rows.count ? 0 : 1
     }
 }

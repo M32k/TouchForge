@@ -303,6 +303,15 @@ struct LayoutEditorView: View {
 
     private var addMenu: some View {
         Menu {
+            if list != .strip {
+                Section("예시") {
+                    Button {
+                        selectedItem = model.addExamples(to: list)
+                    } label: {
+                        Label("예시 모음 넣기 — 시계 · 날씨 · 주식 · GIF · 흐르는 글자 · 버튼", systemImage: "sparkles")
+                    }
+                }
+            }
             ForEach(0..<ItemCatalog.Kind.groupTitles.count, id: \.self) { group in
                 Section(ItemCatalog.Kind.groupTitles[group]) {
                     ForEach(ItemCatalog.Kind.allCases.filter { $0.group == group && ($0 != .defaults || isAppList) }) { kind in
