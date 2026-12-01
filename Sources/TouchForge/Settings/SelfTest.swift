@@ -314,7 +314,9 @@ enum SelfTest {
                     NSColor.windowBackgroundColor.setFill()
                     NSRect(origin: .zero, size: rep.size).fill()
                 }
-                _ = rep.draw(in: NSRect(origin: .zero, size: rep.size))
+                // draw(in:) 는 복사 합성이라 배경을 덮어쓴다 → 위에 얹기(sourceOver)로 그린다
+                _ = rep.draw(in: NSRect(origin: .zero, size: rep.size), from: .zero, operation: .sourceOver,
+                             fraction: 1, respectFlipped: false, hints: nil)
                 NSGraphicsContext.restoreGraphicsState()
             }
             if let png = output.representation(using: .png, properties: [:]) {
