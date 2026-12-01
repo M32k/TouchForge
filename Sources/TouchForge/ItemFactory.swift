@@ -138,6 +138,8 @@ enum ItemFactory {
         let title = useTitle ? (config.title ?? "") : ""
         if let image = loadImage(config, maxHeight: 22) {
             button.image = image
+            // 정한 크기 그대로 보이게(기본값은 버튼 높이에 맞춰 줄여 버림)
+            if config.iconSize != nil { button.imageScaling = .scaleNone }
             button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
             if let color = button.textColor { button.contentTintColor = color }
         }
@@ -177,9 +179,13 @@ enum ItemFactory {
                 Log.error("앱을 찾지 못함: \(app)")
                 return NSImage(systemSymbolName: "questionmark.app", accessibilityDescription: app)
             }
-            let icon = (NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage) ?? NSImage()
+            // 아이콘을 정한 크기의 그림 한 장으로 다시 그린다(버튼이 제멋대로 늘리거나 줄이지 않게)
+            let source = NSWorkspace.shared.icon(forFile: url.path)
             let side = iconSize ?? 24
-            icon.size = NSSize(width: side, height: side)
+            let icon = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+                source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+                return true
+            }
             return icon
         }
         if let path = config.image {
