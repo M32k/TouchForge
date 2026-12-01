@@ -26,6 +26,7 @@ targets:
       - path: Sources/TouchForge
       - path: Sources/Usage
       - path: Sources/Shared
+      - path: Support/Assets.xcassets
     dependencies:
       - target: TouchForgeWidget
         embed: true
@@ -34,6 +35,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.m32k.TouchForge
         PRODUCT_NAME: TouchForge
         INFOPLIST_FILE: Support/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     scheme: {}
 
   TouchForgeWidget:
