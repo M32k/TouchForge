@@ -126,6 +126,11 @@ enum ActionRunner {
         "illuminationup": 21, "illuminationdown": 22,
     ]
 
+    /// 설정 화면·자체 검사에서 미디어 키 이름이 맞는지 확인할 때 쓴다
+    static func isKnownMediaKey(_ name: String) -> Bool {
+        mediaKeys[name.lowercased()] != nil
+    }
+
     static func sendMediaKey(_ name: String) {
         guard let keyType = mediaKeys[name.lowercased()] else {
             Log.error("알 수 없는 미디어 키: \(name)")

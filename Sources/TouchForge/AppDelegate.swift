@@ -16,7 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // 구독 한도 (메뉴바 팝오버 · 설정 창)
     private let statusMenu = NSMenu()
     private var popover: NSPopover?
-    private var usageSettingsWindow: NSWindow?
+    private var settingsWindow: NSWindow?
+    private var settingsModel: SettingsModel?
+    private let settingsTab = SettingsTabState(.general)
     private var usageObserver: AnyCancellable?
 
     // MARK: - 앱 생명주기
@@ -87,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.error("설정 읽기 실패: \(configError ?? "")")
         }
         applyPreset(reloaded: true)
+        // 설정 창이 열려 있으면 config.json 을 직접 고친 내용을 다시 읽는다
+        MainActor.assumeIsolated { settingsModel?.reloadIfChangedOnDisk() }
     }
 
     @objc private func activeApplicationChanged(_ notification: Notification) {
@@ -203,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             onOpenSettings: { [weak self] in
                 self?.popover?.performClose(nil)
-                self?.openUsageSettings()
+                self?.openSettings(.usage)
             },
             onOpenMoreMenu: { [weak self] in
                 self?.showStatusMenu()
@@ -267,21 +271,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if button.title != title { button.title = title }
     }
 
-    private func openUsageSettings() {
-        if let window = usageSettingsWindow {
+    /// 설정 창 (일반 · 터치바 구성 · 예외 앱 · 구독 한도)
+    private func openSettings(_ tab: SettingsTab) {
+        MainActor.assumeIsolated { showSettingsWindow(tab) }
+    }
+
+    @MainActor
+    private func showSettingsWindow(_ tab: SettingsTab) {
+        settingsTab.tab = tab
+        if let window = settingsWindow {
+            settingsModel?.reloadIfChangedOnDisk()
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
-        let controller = NSHostingController(rootView: UsageSettingsView().environmentObject(UsageStore.shared))
+        let model = SettingsModel.fromDisk()
+        settingsModel = model
+        let root = SettingsView(
+            model: model,
+            tabState: settingsTab,
+            usageContent: AnyView(UsageSettingsView().environmentObject(UsageStore.shared)),
+            onPreviewOnTouchBar: { [weak self] items in self?.previewOnTouchBar(items) }
+        )
+        let controller = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: controller)
-        window.title = "구독 한도 설정"
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.title = "TouchForge 설정"
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 980, height: 700))
         window.center()
-        usageSettingsWindow = window
+        window.setFrameAutosaveName("TouchForgeSettings")
+        settingsWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// 설정 창에서 편집 중인 구성을 실제 터치바에 띄운다 (다른 앱으로 넘어가면 원래대로)
+    private func previewOnTouchBar(_ items: [ItemConfig]) {
+        currentPresetKey = "preview"
+        controller.show(items, hideControlStrip: config?.hideControlStrip ?? false, forcePresent: true)
     }
 
     /// 터치바에 서비스별 한도 상세를 펼친다 (usage 위젯을 누르면)
@@ -336,10 +364,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         addAction(menu, "구독 한도 새로고침", #selector(refreshUsageFromMenu))
         addAction(menu, "구독 한도 설정…", #selector(openUsageSettingsFromMenu))
+        addAction(menu, "설정…", #selector(openSettingsFromMenu), key: ",")
         menu.addItem(.separator())
 
         addAction(menu, "설정 다시 불러오기", #selector(reloadFromMenu), key: "r")
-        addAction(menu, "설정 파일 열기", #selector(openConfigFile), key: ",")
+        addAction(menu, "설정 파일 열기", #selector(openConfigFile))
         addAction(menu, "설정 폴더 열기", #selector(openConfigFolder))
         if let bundleID = frontmostBundleID {
             addAction(menu, "번들 ID 복사: \(bundleID)", #selector(copyFrontmostBundleID))
@@ -386,7 +415,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openUsageSettingsFromMenu() {
-        openUsageSettings()
+        openSettings(.usage)
+    }
+
+    @objc private func openSettingsFromMenu() {
+        openSettings(.layout)
     }
 
     @objc private func showBar() {
