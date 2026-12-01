@@ -30,6 +30,7 @@ jobs:
         run: |
           lipo -archs build/TouchForge.app/Contents/MacOS/TouchForge | grep -q x86_64
           ls build/TouchForge.app/Contents/PlugIns/TouchForgeWidget.appex
+          ls build/TouchForge.app/Contents/Resources/AppIcon.icns
 
       - name: 설정 저장 · 설정 화면 동작 검사
         timeout-minutes: 3
