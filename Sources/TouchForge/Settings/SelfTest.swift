@@ -300,7 +300,24 @@ enum SelfTest {
                 continue
             }
             view.cacheDisplay(in: view.bounds, to: rep)
-            if let png = rep.representation(using: .png, properties: [:]) {
+            // 캡처에는 창 배경이 빠지므로(투명) 창 모양에 맞는 배경색을 깔아 준다
+            let output = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide, pixelsHigh: rep.pixelsHigh,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ) ?? rep
+            if output !== rep {
+                output.size = rep.size
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: output)
+                window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    NSColor.windowBackgroundColor.setFill()
+                    NSRect(origin: .zero, size: rep.size).fill()
+                }
+                _ = rep.draw(in: NSRect(origin: .zero, size: rep.size))
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            if let png = output.representation(using: .png, properties: [:]) {
                 let url = outputDir.appendingPathComponent("\(scene.name).png")
                 do {
                     try png.write(to: url)

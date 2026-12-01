@@ -132,8 +132,9 @@ struct PreviewChip: View {
             }
         }
         .font(.system(size: CGFloat(item.fontSize ?? 13)).monospacedDigit())
+        .minimumScaleFactor(0.7)
         .foregroundStyle(kind == nil ? Color.red : textColor)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, item.width == nil ? 10 : 4)
         .frame(height: 30)
         .frame(minWidth: item.width == nil ? 30 : nil)
         .frame(width: item.width.map { CGFloat($0) })
