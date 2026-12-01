@@ -81,7 +81,35 @@ enum SelfTest {
         print("[재생 중인 음악]")
         nowPlayingChecks()
 
+        print("[예전 설정 옮기기]")
+        migrationChecks()
+
         return finish()
+    }
+
+    @MainActor
+    private static func migrationChecks() {
+        var old = TouchForgeConfig(defaultItems: [ItemConfig(type: "clock"), ItemConfig(type: "close")])
+        old.mode = "strip"
+        old.hideControlStrip = true
+        var usage = ItemConfig(type: "usage")
+        usage.style = "bars"
+        usage.width = 60
+        old.strip = [usage, ItemConfig(type: "battery"), ItemConfig(type: "clock")]
+        old.passthrough = ["com.naver.Whale"]
+        let migrated = old.migratedToLeftArea()
+        check(!migrated.isStripMode && migrated.hideControlStrip == false, "컨트롤 스트립에만 → 왼쪽 빈 칸(애플 컨트롤 스트립 유지)으로 바뀐다")
+        check(migrated.defaultItems.first?.type == "usage" && migrated.defaultItems.first?.style == "wide" && migrated.defaultItems.first?.width == nil,
+              "왼쪽에 구독 한도가 없으면 넓은 모양으로 맨 앞에 넣는다")
+        check(migrated.defaultItems.count == 3 && migrated.passthrough == ["com.naver.Whale"], "내가 만든 왼쪽 구성 · 예외 앱은 그대로 둔다")
+        var already = old
+        already.defaultItems.insert(ItemConfig(type: "usage"), at: 0)
+        check(already.migratedToLeftArea().defaultItems.filter { $0.type == "usage" }.count == 1, "구독 한도가 이미 있으면 또 넣지 않는다")
+        if let data = try? ConfigCodec.encode(migrated), let again = try? ConfigCodec.decode(data) {
+            check(!again.isStripMode && again.hideControlStrip == false, "옮긴 설정을 저장했다 다시 읽어도 같다")
+        } else {
+            check(false, "옮긴 설정을 저장했다 다시 읽어도 같다")
+        }
     }
 
     @MainActor
