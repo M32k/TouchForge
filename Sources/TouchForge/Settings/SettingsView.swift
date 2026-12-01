@@ -24,6 +24,7 @@ struct SettingsView: View {
     // 캡처·검사용 초기 선택
     var initialList: BarListKey = .leftDefault
     var initialItemIndex: Int? = nil
+    var initialInspectorScroll: String? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,7 +33,7 @@ struct SettingsView: View {
                     .tabItem { Label("일반", systemImage: "gearshape") }
                     .tag(SettingsTab.general)
                 LayoutEditorView(model: model, selectedList: initialList, initialItemIndex: initialItemIndex,
-                                 onPreviewOnTouchBar: onPreviewOnTouchBar)
+                                 onPreviewOnTouchBar: onPreviewOnTouchBar, inspectorScroll: initialInspectorScroll)
                     .tabItem { Label("터치바 구성", systemImage: "rectangle.split.3x1") }
                     .tag(SettingsTab.layout)
                 ExceptionsTab(model: model)
@@ -139,9 +140,12 @@ struct LayoutEditorView: View {
     @State private var selectedItem: BarSlot.ID? = nil
     var initialItemIndex: Int?
     var onPreviewOnTouchBar: (([ItemConfig]) -> Void)?
+    var inspectorScroll: String?
 
-    init(model: SettingsModel, selectedList: BarListKey, initialItemIndex: Int?, onPreviewOnTouchBar: (([ItemConfig]) -> Void)?) {
+    init(model: SettingsModel, selectedList: BarListKey, initialItemIndex: Int?,
+         onPreviewOnTouchBar: (([ItemConfig]) -> Void)?, inspectorScroll: String? = nil) {
         self._model = ObservedObject(wrappedValue: model)
+        self.inspectorScroll = inspectorScroll
         self._selectedList = State(initialValue: selectedList)
         self.initialItemIndex = initialItemIndex
         self.onPreviewOnTouchBar = onPreviewOnTouchBar
@@ -387,7 +391,7 @@ struct LayoutEditorView: View {
 
     @ViewBuilder private var inspector: some View {
         if let id = selectedItem, let binding = model.binding(for: id, in: list) {
-            ItemInspector(item: binding, isLeftArea: list != .strip)
+            ItemInspector(item: binding, isLeftArea: list != .strip, scrollTarget: inspectorScroll)
                 .id(id)
         } else {
             VStack(spacing: 8) {

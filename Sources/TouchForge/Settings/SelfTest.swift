@@ -289,6 +289,7 @@ enum SelfTest {
 
         let outputDir = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+        prepareSampleGIF()
 
         struct Scene {
             let name: String
@@ -297,6 +298,7 @@ enum SelfTest {
             var item: Int? = nil
             var dark = false
             var useDemo = false
+            var scroll: String? = nil
         }
         let scenes = [
             Scene(name: "1-일반", tab: .general),
@@ -311,9 +313,9 @@ enum SelfTest {
             Scene(name: "10-예시-GIF", tab: .layout, item: 3, useDemo: true),
             Scene(name: "11-예시-흐르는글자", tab: .layout, item: 4, useDemo: true),
             Scene(name: "12-예시-버튼-앱실행", tab: .layout, item: 5, useDemo: true),
-            Scene(name: "13-예시-버튼-단축키", tab: .layout, item: 6, useDemo: true),
+            Scene(name: "13-예시-버튼-단축키", tab: .layout, item: 6, useDemo: true, scroll: "action"),
             Scene(name: "14-예시-터미널-셸명령", tab: .layout, list: .app("com.apple.Terminal"), item: 1, useDemo: true),
-            Scene(name: "15-예시-터미널-버튼-길게누르기", tab: .layout, list: .app("com.apple.Terminal"), item: 2, useDemo: true),
+            Scene(name: "15-예시-터미널-버튼-길게누르기", tab: .layout, list: .app("com.apple.Terminal"), item: 2, useDemo: true, scroll: "longAction"),
         ]
 
         var saved = 0
@@ -325,15 +327,15 @@ enum SelfTest {
                 usageContent: AnyView(Text("구독 한도 설정").frame(maxWidth: .infinity, maxHeight: .infinity)),
                 onPreviewOnTouchBar: { _ in },
                 initialList: scene.list,
-                initialItemIndex: scene.item
+                initialItemIndex: scene.item,
+                initialInspectorScroll: scene.scroll
             )
             let controller = NSHostingController(rootView: root)
             let window = NSWindow(contentViewController: controller)
             window.title = "TouchForge 설정"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.appearance = NSAppearance(named: scene.dark ? .darkAqua : .aqua)
-            // 예시 장면은 아래쪽 '눌렀을 때' 설정까지 보이게 키운다
-            window.setContentSize(NSSize(width: 980, height: scene.useDemo ? 980 : 700))
+            window.setContentSize(NSSize(width: 980, height: 700))
             window.center()
             window.orderFrontRegardless()
 
@@ -380,6 +382,15 @@ enum SelfTest {
         return saved == scenes.count ? 0 : 1
     }
 
+    /// 예시 GIF 를 설정 폴더에 둔다 (실제 설치 때 앱이 만드는 것과 같은 위치)
+    private static func prepareSampleGIF() {
+        try? FileManager.default.createDirectory(at: ConfigPaths.directory, withIntermediateDirectories: true)
+        let gifURL = ConfigPaths.directory.appendingPathComponent("sample.gif")
+        if !FileManager.default.fileExists(atPath: gifURL.path), let gif = DefaultConfig.sampleGIF {
+            try? gif.write(to: gifURL)
+        }
+    }
+
     // MARK: - 실제 위젯 그리기
 
     /// 터치바 아이템을 실제 TouchForge 코드(ItemFactory·위젯)로 만들어 터치바 크기로 그린다.
@@ -391,12 +402,7 @@ enum SelfTest {
 
         let outputDir = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
-        // 예시 GIF 를 설정 폴더에 둔다 (실제 설치 때와 같은 위치)
-        try? FileManager.default.createDirectory(at: ConfigPaths.directory, withIntermediateDirectories: true)
-        let gifURL = ConfigPaths.directory.appendingPathComponent("sample.gif")
-        if !FileManager.default.fileExists(atPath: gifURL.path), let gif = DefaultConfig.sampleGIF {
-            try? gif.write(to: gifURL)
-        }
+        prepareSampleGIF()
         // 구독 한도는 예시 값 (빌드 서버에는 로그인된 계정이 없다)
         UsageCache.shared.set(SnapshotBundle.sample.snapshots, updatedAt: Date())
 

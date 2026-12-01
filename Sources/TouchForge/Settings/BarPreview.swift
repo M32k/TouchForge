@@ -108,6 +108,11 @@ struct PreviewChip: View {
             case .usage:
                 UsagePreview(style: (item.style ?? "bars").lowercased(), providers: item.providers)
                     .frame(width: item.width.map { CGFloat($0) })
+            case .image where loadedImage != nil:
+                Image(nsImage: loadedImage!)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: item.width.map { CGFloat($0) }, height: 30)
             default:
                 chip(kind)
             }
@@ -115,6 +120,12 @@ struct PreviewChip: View {
     }
 
     private func width(_ fallback: CGFloat) -> CGFloat { item.width.map { CGFloat($0) } ?? fallback }
+
+    /// 이미지 · GIF 파일 (없으면 nil → 파일 이름만 보여준다)
+    private var loadedImage: NSImage? {
+        guard let path = item.image, !path.isEmpty else { return nil }
+        return NSImage(contentsOf: ConfigPaths.resolve(path))
+    }
 
     private var textColor: Color { Color(nsColor: NSColor.fromHex(item.color) ?? .white) }
 

@@ -68,10 +68,22 @@ struct ItemInspector: View {
     @Binding var item: ItemConfig
     /// 왼쪽 영역 목록인지 (구독 한도 기본 모양 안내에 씀)
     let isLeftArea: Bool
+    /// 처음 열 때 이 구역으로 스크롤 ("action", "longAction") — 화면 캡처용
+    var scrollTarget: String? = nil
 
     private var kind: ItemCatalog.Kind? { ItemCatalog.Kind.from(item.type) }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            form
+                .onAppear {
+                    guard let scrollTarget else { return }
+                    DispatchQueue.main.async { proxy.scrollTo(scrollTarget, anchor: .top) }
+                }
+        }
+    }
+
+    private var form: some View {
         Form {
             Section {
                 HStack {
@@ -83,8 +95,9 @@ struct ItemInspector: View {
             switch kind {
             case .usage: usageSection
             case .button, .label:
-                textAndLookSection(titleLabel: "글자")
+                contentSection(titleLabel: "글자")
                 actionSection
+                lookSection
             case .clock:
                 Section("시계") {
                     TextField("형식", text: $item.format.orEmpty, prompt: Text("HH:mm"))
@@ -119,8 +132,8 @@ struct ItemInspector: View {
                     TextField("갱신 주기(초)", text: $item.interval.asText, prompt: Text("10"))
                     TextField("앞에 붙일 글자", text: $item.title.orEmpty)
                 }
-                lookSection
                 actionSection
+                lookSection
             case .image:
                 Section("이미지 · GIF") {
                     HStack {
@@ -136,8 +149,8 @@ struct ItemInspector: View {
                     TextField("내용", text: $item.text.orEmpty)
                     TextField("속도(초당 pt)", text: $item.speed.asText, prompt: Text("30"))
                 }
-                lookSection
                 actionSection
+                lookSection
             case .space:
                 Section("빈 칸") {
                     TextField("폭(pt)", text: $item.width.asText, prompt: Text("16"))
@@ -204,7 +217,7 @@ struct ItemInspector: View {
 
     // MARK: 글자 · 모양
 
-    @ViewBuilder private func textAndLookSection(titleLabel: String) -> some View {
+    @ViewBuilder private func contentSection(titleLabel: String) -> some View {
         Section("내용") {
             TextField(titleLabel, text: $item.title.orEmpty)
             HStack {
@@ -216,7 +229,6 @@ struct ItemInspector: View {
                 Button("고르기…") { if let path = AppInfo.chooseImage() { item.image = path } }
             }
         }
-        lookSection
     }
 
     @ViewBuilder private var lookSection: some View {
@@ -238,9 +250,11 @@ struct ItemInspector: View {
         Section("눌렀을 때") {
             ActionEditor(action: $item.action)
         }
+        .id("action")
         Section("길게 눌렀을 때") {
             ActionEditor(action: $item.longAction)
         }
+        .id("longAction")
     }
 }
 
