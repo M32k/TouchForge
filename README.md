@@ -87,7 +87,7 @@ open /Applications/TouchForge.app
 |---|---|---|
 | **Claude** (Pro/Max) | ① CLI 계정 — Claude Code 로그인 정보 (키체인)<br>② 웹 로그인 — 앱 안에서 claude.ai 공식 로그인 | 5시간, 주간, 모델별 주간 |
 | **ChatGPT · Codex** (Plus/Pro) | ① CLI 계정 — `~/.codex/auth.json`<br>② 웹 로그인 — chatgpt.com 공식 로그인<br>③ 로컬 기록 — `~/.codex/sessions` | 5시간, 주간 |
-| **Gemini CLI** | ① CLI 계정 — `~/.gemini/oauth_creds.json` | 모델별 일일 한도 |
+| **Gemini** (무료 · AI Plus/Pro/Ultra) | ① CLI 계정 — `~/.gemini/oauth_creds.json`<br>② 웹 로그인 — gemini.google.com 사용량 페이지 (브라우저의 Google 로그인 가져오기) | 5시간, 주간 (CLI 는 모델별 일일 한도) |
 
 보는 곳:
 
@@ -110,9 +110,11 @@ claude.ai 는 이제 비밀번호 대신 Google 로그인이나 메일 링크를
 
 ChatGPT·Codex 도 똑같이 CLI 계정(`codex login`) → 웹 로그인(Google 팝업) → 세션 키 붙여넣기 순서로 돼요.
 
+**Gemini** 는 웨일 · 크롬 · Safari 에서 gemini.google.com 에 로그인해 둔 뒤, 설정 → 구독 한도 → Gemini → 웹 로그인 → **「브라우저에서 가져오기」** 를 누르세요. Google 계정 쿠키(.google.com)만 가져와 숨은 창에서 `gemini.google.com/usage` 를 열고 "현재 사용량"(5시간) · "주간 한도" 를 읽어요. Google 은 앱 안 창에서 로그인을 막는 일이 많아서 이 방법이 가장 확실해요.
+
 > ⚠️ 세 서비스 모두 사용량 API 가 **비공개** 라 사이트가 바뀌면 깨질 수 있어요.
 > Claude 는 2026년 2월 약관에서 구독 OAuth 토큰을 Claude.ai·Claude Code 전용으로 정했어요. TouchForge 는 사용량을 읽기만 하지만 공식 허용 방식은 아니에요.
-> Gemini CLI 는 Google 이 2026-06-18 부터 개인·AI Pro·Ultra 계정 로그인을 끝내서 Workspace·Standard 계정만 한도가 나와요.
+> Gemini CLI 는 Google 이 2026-06-18 부터 개인·AI Pro·Ultra 계정 로그인을 끝내서 Workspace·Standard 계정만 한도가 나와요. 개인 계정은 웹 로그인을 쓰세요. 웹 사용량 페이지는 API 가 아니라 화면 글자를 읽는 방식이라, 페이지가 바뀌면 깨질 수 있어요.
 
 ## 사용법
 
@@ -126,7 +128,7 @@ ChatGPT·Codex 도 똑같이 CLI 계정(`codex login`) → 웹 로그인(Google 
 | 탭 | 할 수 있는 것 |
 |---|---|
 | 일반 | 표시 방식(왼쪽 빈 칸 / 컨트롤 스트립에만 / 전체 덮기), 설정 파일 열기, 초기화 |
-| 터치바 구성 | **아이템 추가 → 앱 바로가기 → 개발 도구** 로 이 맥에 설치된 개발 도구(터미널 · iTerm · VS Code · Cursor · Xcode · IntelliJ · Claude · ChatGPT · Docker · Postman 등) 아이콘을 넣거나 한 번에 다 넣을 수 있어요. **음악 세트 넣기** 로 재생 중인 곡과 ⏮ ⏯ ⏭ 버튼을, **예시 모음 넣기** 로 시계 · 날씨 · 주식 · GIF · 흐르는 글자 · 버튼도 한 번에 넣어 볼 수 있어요. 아이템마다 **크기**(폭 · 글자 크기 · 아이콘 크기 슬라이더, 작게 · 보통 · 크게)를 바꿀 수 있어요. 왼쪽 기본 구성 · 컨트롤 스트립 · 앱별 프리셋에 아이템 추가 · 삭제 · 복제 · 순서 바꾸기(끌기), 터치바 모양 미리보기, 아이템별 글자 · 아이콘 · 색 · 폭과 누르기 / 길게 누르기 동작, **실제 터치바에서 보기** |
+| 터치바 구성 | 표시 방식마다 구성을 따로 둘 수 있어요 — **왼쪽 빈 칸 · 전체 덮기 · 컨트롤 스트립** (지금 쓰이는 구성에 「사용 중」 표시). **아이템 추가 → 앱 바로가기 → 개발 도구** 로 이 맥에 설치된 개발 도구(터미널 · iTerm · VS Code · Cursor · Xcode · IntelliJ · Claude · ChatGPT · Docker · Postman 등) 아이콘을 넣거나 한 번에 다 넣을 수 있어요. **음악 세트 넣기** 로 재생 중인 곡과 ⏮ ⏯ ⏭ 버튼을, **예시 모음 넣기** 로 시계 · 날씨 · 주식 · GIF · 흐르는 글자 · 버튼도 한 번에 넣어 볼 수 있어요. 아이템마다 **크기**(폭 · 글자 크기 · 아이콘 크기 슬라이더, 작게 · 보통 · 크게)를 바꿀 수 있어요. 왼쪽 기본 구성 · 컨트롤 스트립 · 앱별 프리셋에 아이템 추가 · 삭제 · 복제 · 순서 바꾸기(끌기), 터치바 모양 미리보기, 아이템별 글자 · 아이콘 · 색 · 폭과 누르기 / 길게 누르기 동작, **실제 터치바에서 보기** |
 | 예외 앱 | 애플 터치바를 그대로 보여줄 앱을 실행 중인 앱 목록이나 응용 프로그램 폴더에서 골라 추가 · 빼기 |
 | 구독 한도 | 서비스 켜고 끄기, 연결 방법, 웹 로그인, 새로고침 간격, 메뉴바 표시, 알림 |
 
@@ -155,6 +157,7 @@ ChatGPT·Codex 도 똑같이 CLI 계정(`codex login`) → 웹 로그인(Google 
   "mode": "full",
   "hideControlStrip": false,
   "default": [ { "type": "usage", "style": "wide" }, { "type": "flexibleSpace" }, { "type": "close" } ],
+  "fullBar": [ { "type": "usage", "style": "wide" }, { "type": "flexibleSpace" }, { "type": "clock" }, { "type": "close" } ],
   "passthrough": [ "com.apple.Safari", "com.apple.Music", "com.google.Chrome", ... ],
   "strip": [ { "type": "usage" }, { "type": "battery", "width": 58 }, { "type": "clock", "format": "HH:mm", "width": 50 } ],
   "apps": {
@@ -166,10 +169,11 @@ ChatGPT·Codex 도 똑같이 CLI 계정(`codex login`) → 웹 로그인(Google 
 
 - `mode`: `"full"`(왼쪽 영역에 TouchForge 바) 또는 `"strip"`(애플 터치바 유지, 컨트롤 스트립에만 추가)
 - `hideControlStrip`: `false` 면 오른쪽 애플 컨트롤 스트립을 그대로 두고 왼쪽만 씀(기본), `true` 면 터치바 전체를 씀 (볼륨 버튼 등을 직접 넣어야 함)
-- `default`: 프리셋이 없는 앱에서 왼쪽에 띄울 구성 (기본: 구독 한도)
+- `default`: **왼쪽 빈 칸** 구성. 프리셋이 없는 앱에서 왼쪽에 띄울 아이템 (기본: 구독 한도)
+- `fullBar`: **전체 덮기** 구성. `hideControlStrip: true` 일 때(그리고 strip 모드에서 아이콘을 눌러 열었을 때) 쓰여요. 없거나 비어 있으면 `default` 를 그대로 써요
 - `passthrough`: 애플 터치바를 그대로 보여줄 앱의 번들 ID 목록 (자기 터치바 버튼이 있는 앱)
 - `strip`: strip 모드에서 컨트롤 스트립에 붙일 작은 아이템
-- `apps`: 번들 ID 별 구성. 안에 `{ "type": "defaults" }` 를 넣으면 그 자리에 기본 아이템들이 들어감
+- `apps`: 번들 ID 별 구성. 안에 `{ "type": "defaults" }` 를 넣으면 그 자리에 지금 표시 방식의 구성(`default` 또는 `fullBar`)이 들어감
 - 이미지 경로는 `~/...`, 절대경로, 또는 설정 폴더 기준 상대경로 (`sample.gif`)
 
 버튼·GIF·앱별 프리셋까지 넣은 예시는 [`examples/config.json`](examples/config.json) 을 보세요.
