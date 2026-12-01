@@ -1,0 +1,317 @@
+import AppKit
+import SwiftUI
+
+/// 검사에서 바인딩 값을 담아 두는 상자
+private final class Box<T> {
+    var value: T
+    init(_ value: T) { self.value = value }
+}
+
+/// CI 에서 돌리는 자체 검사
+///   TouchForge --selftest          설정 저장·불러오기와 설정 화면 동작을 검사 (실패하면 종료 코드 1)
+///   TouchForge --snapshot <폴더>   설정 창을 실제로 그려 PNG 로 저장
+@MainActor
+enum SelfTest {
+    private static var failures = 0
+    private static var passes = 0
+
+    private static func check(_ condition: @autoclosure () -> Bool, _ name: String) {
+        if condition() {
+            passes += 1
+            print("  ✓ \(name)")
+        } else {
+            failures += 1
+            print("  ✗ \(name)")
+        }
+    }
+
+    // MARK: - 검사
+
+    @MainActor
+    static func run() -> Int32 {
+        print("TouchForge 자체 검사")
+
+        print("[기본 설정]")
+        let defaultConfig = ConfigCodec.defaultConfig
+        check(defaultConfig != nil, "기본 설정(JSON)을 읽을 수 있다")
+        guard let defaultConfig else { return finish() }
+        check(defaultConfig.mode == "full" && defaultConfig.hideControlStrip == false, "기본 표시 방식은 '왼쪽 빈 칸'")
+        check(defaultConfig.defaultItems.first?.type == "usage" && defaultConfig.defaultItems.first?.style == "wide", "왼쪽 첫 아이템은 넓은 구독 한도")
+        check(defaultConfig.passthrough?.contains("com.naver.Whale") == true, "예외 앱에 웨일이 들어 있다")
+
+        print("[저장 → 다시 읽기]")
+        roundTrip(defaultConfig, name: "기본 설정")
+        guard let sink = try? ConfigCodec.decode(Data(kitchenSinkJSON.utf8)) else {
+            check(false, "모든 필드가 들어간 설정을 읽을 수 있다")
+            return finish()
+        }
+        roundTrip(sink, name: "모든 필드가 들어간 설정")
+        if let again = try? ConfigCodec.decode(ConfigCodec.encode(sink)) {
+            let button = again.defaultItems.first
+            check(button?.title == "새 탭" && button?.symbol == "plus" && button?.width == 58.5, "버튼 글자·아이콘·폭 유지")
+            check(button?.bg == "#20C997" && button?.color == "#FFD60A80" && button?.fontSize == 13 && button?.bordered == false, "버튼 색·글자 크기·테두리 유지")
+            check(button?.action?.type == "key" && button?.action?.key == "t" && button?.action?.modifiers == ["cmd", "shift"], "단축키 동작과 보조 키 유지")
+            check(button?.longAction?.type == "launch" && button?.longAction?.app == "com.apple.Terminal", "길게 누르기 동작 유지")
+            check(again.defaultItems.contains { $0.type == "weather" && $0.latitude == 35.1 && $0.longitude == 129.04 && $0.interval == 900 }, "날씨 위치·주기 유지")
+            check(again.defaultItems.contains { $0.type == "stock" && $0.ticker == "005930.KS" && $0.name == "삼성전자" }, "주식 종목 유지")
+            check(again.defaultItems.contains { $0.type == "usage" && $0.providers == ["claude", "codex"] && $0.style == "wide" }, "구독 한도 서비스·모양 유지")
+            check(again.defaultItems.contains { $0.type == "marquee" && $0.text == "안녕" && $0.speed == 40 }, "흐르는 글자 유지")
+            check(again.defaultItems.contains { $0.type == "shell" && $0.command == "echo \"a/b\" | tr a A" }, "셸 명령(따옴표·슬래시) 유지")
+            check(again.defaultItems.contains { $0.type == "button" && $0.action?.type == "applescript" && $0.action?.source == "beep 2" }, "AppleScript 동작 유지")
+            check(again.defaultItems.contains { $0.type == "button" && $0.action?.type == "media" && $0.action?.key == "volumeUp" }, "미디어 키 동작 유지")
+            check(again.defaultItems.contains { $0.type == "button" && $0.action?.keyCode == 96 }, "키코드 직접 지정 유지")
+            check(again.apps?["com.apple.Safari"]?.first?.type == "defaults", "앱 프리셋 유지")
+            check(again.passthrough == ["com.naver.Whale", "com.apple.Music"], "예외 앱 순서 유지")
+            check(again.strip?.count == 2 && again.strip?.first?.format == "HH:mm", "컨트롤 스트립 유지")
+            check(again.mode == "strip" && again.hideControlStrip == true, "표시 방식 유지")
+        }
+        if let text = try? String(data: ConfigCodec.encode(defaultConfig), encoding: .utf8) {
+            check(!text.contains("null"), "비어 있는 값은 저장하지 않는다 (null 없음)")
+            check(text.contains("\"default\""), "기본 구성은 \"default\" 키로 저장된다")
+        }
+
+        print("[설정 화면 동작]")
+        modelChecks(defaultConfig)
+
+        print("[입력 칸 도우미]")
+        helperChecks()
+
+        return finish()
+    }
+
+    private static func roundTrip(_ config: TouchForgeConfig, name: String) {
+        do {
+            let first = try ConfigCodec.encode(config)
+            let decoded = try ConfigCodec.decode(first)
+            let second = try ConfigCodec.encode(decoded)
+            check(first == second, "\(name): 저장했다 다시 읽어도 내용이 같다")
+        } catch {
+            check(false, "\(name): 저장 실패 — \(error)")
+        }
+    }
+
+    @MainActor
+    private static func modelChecks(_ base: TouchForgeConfig) {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("touchforge-selftest-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = SettingsModel(config: base, fileURL: file)
+
+        check(model.displayMode == .leftArea, "표시 방식을 '왼쪽 빈 칸'으로 읽는다")
+        model.displayMode = .stripOnly
+        check(model.buildConfig().mode == "strip", "'컨트롤 스트립에만'으로 바꾸면 mode = strip")
+        model.displayMode = .fullBar
+        check(model.buildConfig().mode == "full" && model.buildConfig().hideControlStrip == true, "'전체 덮기'로 바꾸면 컨트롤 스트립까지 덮는다")
+        model.displayMode = .leftArea
+        check(model.buildConfig().mode == "full" && model.buildConfig().hideControlStrip == false, "'왼쪽 빈 칸'으로 되돌리기")
+
+        let leftBefore = model.slots(.leftDefault).count
+        let clock = model.addItem(.clock, to: .leftDefault)
+        let left = model.slots(.leftDefault)
+        check(left.count == leftBefore + 1, "왼쪽에 아이템 추가")
+        check(left.last?.item.type == "close" && left[left.count - 2].id == clock, "새 아이템은 맨 끝 « 버튼 앞에 들어간다")
+        check(model.slots(.leftDefault).first(where: { $0.id == clock })?.item.format == "HH:mm", "시계 기본 형식은 HH:mm")
+
+        let stripUsage = model.addItem(.usage, to: .strip)
+        check(model.slots(.strip).first(where: { $0.id == stripUsage })?.item.style == "bars", "컨트롤 스트립에 넣는 구독 한도는 미니 막대")
+        check(model.slots(.leftDefault).first?.item.style == "wide", "왼쪽 구독 한도는 넓게")
+
+        model.moveItem(clock, in: .leftDefault, by: -1)
+        let movedIndex = model.slots(.leftDefault).firstIndex { $0.id == clock }
+        check(movedIndex == leftBefore - 2, "아이템을 앞으로 옮기기")
+        model.moveItems(in: .leftDefault, from: IndexSet(integer: 0), to: model.slots(.leftDefault).count)
+        check(model.slots(.leftDefault).last?.item.type == "usage", "끌어서 순서 바꾸기")
+        model.moveItems(in: .leftDefault, from: IndexSet(integer: model.slots(.leftDefault).count - 1), to: 0)
+
+        if let copy = model.duplicateItem(clock, in: .leftDefault) {
+            check(model.slots(.leftDefault).count == leftBefore + 2 && copy != clock, "아이템 복제")
+            model.removeItem(copy, from: .leftDefault)
+        } else {
+            check(false, "아이템 복제")
+        }
+        model.removeItem(clock, from: .leftDefault)
+        check(model.slots(.leftDefault).count == leftBefore, "아이템 삭제")
+
+        if let binding = model.binding(for: model.slots(.leftDefault)[0].id, in: .leftDefault) {
+            binding.wrappedValue.providers = ["claude"]
+            check(model.buildConfig().defaultItems.first?.providers == ["claude"], "속성 편집이 설정에 반영된다")
+            binding.wrappedValue.providers = nil
+        }
+
+        let passBefore = model.passthrough.count
+        model.addPassthrough("com.naver.Whale")
+        check(model.passthrough.count == passBefore, "이미 있는 예외 앱은 다시 넣지 않는다")
+        model.addPassthrough("com.example.Test")
+        check(model.buildConfig().passthrough?.last == "com.example.Test", "예외 앱 추가")
+        model.removePassthrough("com.naver.Whale")
+        check(model.passthrough.contains("com.naver.Whale") == false, "예외 앱 빼기")
+        model.restoreDefaultPassthrough()
+        check(model.passthrough.contains("com.naver.Whale"), "기본 예외 목록 다시 넣기")
+        model.removePassthrough("com.example.Test")
+
+        model.addPreset("com.apple.Terminal")
+        check(model.buildConfig().apps?["com.apple.Terminal"]?.first?.type == "defaults", "앱 프리셋 추가 (기본 구성 포함)")
+        let button = model.addItem(.button, to: .app("com.apple.Terminal"))
+        check(model.slots(.app("com.apple.Terminal")).contains { $0.id == button }, "앱 프리셋에 버튼 추가")
+        let expanded = model.expandedItems(.app("com.apple.Terminal"))
+        check(expanded.count == model.slots(.leftDefault).count + 1 && expanded.first?.type == "usage", "프리셋의 '기본 구성'이 기본 아이템으로 펼쳐진다")
+
+        model.saveNow()
+        if let data = try? Data(contentsOf: file), let saved = try? ConfigCodec.decode(data) {
+            check(saved.apps?["com.apple.Terminal"]?.count == 2, "저장한 파일에 앱 프리셋이 들어 있다")
+            check(saved.defaultItems.count == base.defaultItems.count, "저장한 파일의 왼쪽 구성")
+            check((try? ConfigCodec.encode(saved)) == data, "저장한 파일을 다시 저장해도 같다")
+        } else {
+            check(false, "설정 파일 저장")
+        }
+
+        model.removePreset("com.apple.Terminal")
+        check(model.buildConfig().apps?["com.apple.Terminal"] == nil, "앱 프리셋 삭제")
+    }
+
+    @MainActor
+    private static func helperChecks() {
+        let number = Box<Double?>(nil)
+        let numberText = Binding<Double?>(get: { number.value }, set: { number.value = $0 }).asText
+        numberText.wrappedValue = "58"
+        check(number.value == 58, "숫자 칸: 58 입력")
+        check(numberText.wrappedValue == "58", "숫자 칸: 정수는 소수점 없이 보인다")
+        numberText.wrappedValue = "12.5"
+        check(number.value == 12.5, "숫자 칸: 소수 입력")
+        numberText.wrappedValue = "abc"
+        check(number.value == 12.5, "숫자 칸: 숫자가 아니면 바꾸지 않는다")
+        numberText.wrappedValue = ""
+        check(number.value == nil, "숫자 칸: 비우면 키를 지운다")
+
+        let text = Box<String?>("a")
+        let textBinding = Binding<String?>(get: { text.value }, set: { text.value = $0 }).orEmpty
+        textBinding.wrappedValue = ""
+        check(text.value == nil, "글자 칸: 비우면 키를 지운다")
+
+        for hex in ["#20C997", "#FF453A", "#000000", "#FFD60A80"] {
+            let color = Color(nsColor: NSColor.fromHex(hex)!)
+            check(HexColor.string(from: color) == hex, "색 \(hex) 가 그대로 저장된다")
+        }
+        check(ItemCatalog.Kind.allCases.allSatisfy { ItemCatalog.Kind.from($0.makeItem(forLeftArea: true).type) == $0 }, "추가 메뉴의 모든 종류를 다시 알아본다")
+        check(ItemCatalog.ActionKind.allCases.allSatisfy { ItemCatalog.ActionKind.from($0 == .none ? nil : ActionConfig(type: $0.rawValue)) == $0 }, "모든 동작 종류를 다시 알아본다")
+        check(ItemCatalog.mediaKeys.allSatisfy { ActionRunner.isKnownMediaKey($0.id) }, "미디어 키 이름이 실제 동작과 맞다")
+    }
+
+    private static func finish() -> Int32 {
+        print(failures == 0 ? "통과: \(passes)개" : "실패: \(failures)개 / 통과: \(passes)개")
+        return failures == 0 ? 0 : 1
+    }
+
+    /// 모든 필드를 한 번씩 쓰는 설정
+    static let kitchenSinkJSON = #"""
+    {
+      "mode": "strip",
+      "hideControlStrip": true,
+      "passthrough": ["com.naver.Whale", "com.apple.Music"],
+      "strip": [
+        {"type": "clock", "format": "HH:mm", "width": 50},
+        {"type": "usage", "style": "bars"}
+      ],
+      "default": [
+        {"type": "button", "title": "새 탭", "symbol": "plus", "width": 58.5, "bg": "#20C997", "color": "#FFD60A80",
+         "fontSize": 13, "bordered": false, "image": "~/icons/a.png",
+         "action": {"type": "key", "key": "t", "modifiers": ["cmd", "shift"]},
+         "longAction": {"type": "launch", "app": "com.apple.Terminal"}},
+        {"type": "button", "title": "F5", "action": {"type": "key", "keyCode": 96}},
+        {"type": "button", "symbol": "speaker.wave.3", "action": {"type": "media", "key": "volumeUp"}},
+        {"type": "button", "title": "삐", "action": {"type": "applescript", "source": "beep 2"}},
+        {"type": "button", "title": "웹", "action": {"type": "url", "url": "https://claude.ai"}},
+        {"type": "weather", "latitude": 35.1, "longitude": 129.04, "interval": 900, "title": "부산"},
+        {"type": "stock", "ticker": "005930.KS", "name": "삼성전자", "interval": 300},
+        {"type": "usage", "style": "wide", "providers": ["claude", "codex"]},
+        {"type": "shell", "command": "echo \"a/b\" | tr a A", "interval": 10},
+        {"type": "marquee", "text": "안녕", "speed": 40, "width": 200},
+        {"type": "image", "image": "sample.gif", "width": 60},
+        {"type": "space", "width": 16},
+        {"type": "flexibleSpace"},
+        {"type": "close"}
+      ],
+      "apps": {
+        "com.apple.Safari": [{"type": "defaults"}, {"type": "label", "title": "사파리"}]
+      }
+    }
+    """#
+
+    // MARK: - 화면 캡처
+
+    @MainActor
+    static func snapshot(to directory: String) -> Int32 {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.finishLaunching()
+
+        guard var config = ConfigCodec.defaultConfig else { return 1 }
+        // 캡처용: 앱 프리셋 하나와 버튼 하나를 넣어 둔다
+        var newTab = ItemCatalog.Kind.button.makeItem(forLeftArea: true)
+        newTab.title = "새 탭"
+        newTab.symbol = "plus"
+        newTab.action = ActionConfig(type: "key", key: "t", modifiers: ["cmd"])
+        config.apps = ["com.apple.Terminal": [ItemConfig(type: "defaults"), newTab]]
+
+        let outputDir = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+
+        struct Scene {
+            let name: String
+            let tab: SettingsTab
+            var list: BarListKey = .leftDefault
+            var item: Int? = nil
+            var dark = false
+        }
+        let scenes = [
+            Scene(name: "1-일반", tab: .general),
+            Scene(name: "2-구성-구독한도", tab: .layout, list: .leftDefault, item: 0),
+            Scene(name: "3-구성-앱프리셋-버튼", tab: .layout, list: .app("com.apple.Terminal"), item: 1),
+            Scene(name: "4-구성-컨트롤스트립", tab: .layout, list: .strip, item: 0),
+            Scene(name: "5-예외앱", tab: .exceptions),
+            Scene(name: "6-구성-다크모드", tab: .layout, list: .leftDefault, item: 0, dark: true),
+        ]
+
+        var saved = 0
+        for scene in scenes {
+            let model = SettingsModel(config: config, fileURL: nil)
+            let root = SettingsView(
+                model: model,
+                tabState: SettingsTabState(scene.tab),
+                usageContent: AnyView(Text("구독 한도 설정").frame(maxWidth: .infinity, maxHeight: .infinity)),
+                onPreviewOnTouchBar: { _ in },
+                initialList: scene.list,
+                initialItemIndex: scene.item
+            )
+            let controller = NSHostingController(rootView: root)
+            let window = NSWindow(contentViewController: controller)
+            window.title = "TouchForge 설정"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.appearance = NSAppearance(named: scene.dark ? .darkAqua : .aqua)
+            window.setContentSize(NSSize(width: 980, height: 700))
+            window.center()
+            window.orderFrontRegardless()
+
+            RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            window.displayIfNeeded()
+
+            guard let view = window.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                print("✗ \(scene.name): 캡처 실패")
+                continue
+            }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                let url = outputDir.appendingPathComponent("\(scene.name).png")
+                do {
+                    try png.write(to: url)
+                    saved += 1
+                    print("✓ \(scene.name).png (\(rep.pixelsWide)×\(rep.pixelsHigh))")
+                } catch {
+                    print("✗ \(scene.name): 저장 실패 \(error)")
+                }
+            }
+            window.orderOut(nil)
+        }
+        return saved == scenes.count ? 0 : 1
+    }
+}

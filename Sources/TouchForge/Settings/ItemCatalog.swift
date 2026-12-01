@@ -1,0 +1,210 @@
+import Foundation
+
+/// 설정 화면에서 고를 수 있는 아이템·동작 종류
+enum ItemCatalog {
+    enum Kind: String, CaseIterable, Identifiable {
+        case usage, button, label, clock, battery, cpu, memory, weather, stock, shell, image, marquee
+        case space, flexibleSpace, close, escape, defaults
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .usage: return "구독 한도"
+            case .button: return "버튼"
+            case .label: return "글자"
+            case .clock: return "시계"
+            case .battery: return "배터리"
+            case .cpu: return "CPU 사용률"
+            case .memory: return "메모리 사용률"
+            case .weather: return "날씨"
+            case .stock: return "주식"
+            case .shell: return "셸 명령 결과"
+            case .image: return "이미지 · GIF"
+            case .marquee: return "흐르는 글자"
+            case .space: return "빈 칸 (고정 폭)"
+            case .flexibleSpace: return "빈 칸 (남는 폭 채우기)"
+            case .close: return "« 접기 버튼"
+            case .escape: return "esc 키"
+            case .defaults: return "기본 구성 넣기"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .usage: return "chart.bar.fill"
+            case .button: return "rectangle.fill"
+            case .label: return "textformat"
+            case .clock: return "clock"
+            case .battery: return "battery.75"
+            case .cpu: return "cpu"
+            case .memory: return "memorychip"
+            case .weather: return "cloud.sun"
+            case .stock: return "chart.line.uptrend.xyaxis"
+            case .shell: return "terminal"
+            case .image: return "photo"
+            case .marquee: return "text.append"
+            case .space: return "arrow.left.and.right"
+            case .flexibleSpace: return "arrow.left.and.right.square"
+            case .close: return "chevron.left.2"
+            case .escape: return "escape"
+            case .defaults: return "square.stack"
+            }
+        }
+
+        /// 추가 메뉴에서 묶을 그룹
+        var group: Int {
+            switch self {
+            case .usage, .clock, .battery, .cpu, .memory, .weather, .stock, .shell: return 0   // 정보
+            case .button, .label, .image, .marquee: return 1                                      // 버튼·꾸미기
+            case .space, .flexibleSpace, .close, .escape, .defaults: return 2                      // 배치
+            }
+        }
+
+        static let groupTitles = ["정보", "버튼 · 꾸미기", "배치"]
+
+        /// JSON type 문자열 → 종류 (별칭 포함)
+        static func from(_ type: String) -> Kind? {
+            switch type.lowercased() {
+            case "usage", "limitlens": return .usage
+            case "button": return .button
+            case "label": return .label
+            case "clock": return .clock
+            case "battery": return .battery
+            case "cpu": return .cpu
+            case "memory", "ram": return .memory
+            case "weather": return .weather
+            case "stock": return .stock
+            case "shell": return .shell
+            case "image", "gif": return .image
+            case "marquee": return .marquee
+            case "space", "smallspace", "largespace": return .space
+            case "flexiblespace", "flexible": return .flexibleSpace
+            case "close", "minimize": return .close
+            case "escape", "esc": return .escape
+            case "defaults": return .defaults
+            default: return nil
+            }
+        }
+
+        /// 새로 추가할 때의 기본값
+        func makeItem(forLeftArea: Bool) -> ItemConfig {
+            var item = ItemConfig(type: rawValue)
+            switch self {
+            case .usage:
+                item.style = forLeftArea ? "wide" : "bars"
+            case .button:
+                item.title = "새 버튼"
+                item.action = ActionConfig(type: "launch", app: "com.apple.Terminal")
+            case .label:
+                item.title = "글자"
+            case .clock:
+                item.format = "HH:mm"
+                item.width = 50
+            case .battery:
+                item.width = 58
+            case .cpu, .memory:
+                item.interval = 3
+            case .weather:
+                item.latitude = 37.57
+                item.longitude = 126.98
+                item.interval = 900
+            case .stock:
+                item.ticker = "005930.KS"
+                item.name = "삼성전자"
+                item.interval = 300
+            case .shell:
+                item.title = ""
+                item.command = "date +%H:%M"
+                item.interval = 10
+            case .image:
+                item.image = "sample.gif"
+                item.width = 60
+            case .marquee:
+                item.text = "흐르는 글자"
+                item.speed = 30
+                item.width = 200
+            case .space:
+                item.width = 16
+            case .flexibleSpace:
+                item.type = "flexibleSpace"
+            case .close, .escape, .defaults:
+                break
+            }
+            return item
+        }
+    }
+
+    /// 버튼 동작 종류
+    enum ActionKind: String, CaseIterable, Identifiable {
+        case none = ""
+        case launch, key, media, url, shell, applescript, minimize, usage
+        case usageRefresh = "usageRefresh"
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .none: return "없음"
+            case .launch: return "앱 실행"
+            case .key: return "단축키 입력"
+            case .media: return "미디어 · 밝기 키"
+            case .url: return "URL · 파일 열기"
+            case .shell: return "셸 명령 실행"
+            case .applescript: return "AppleScript 실행"
+            case .minimize: return "터치바 접기"
+            case .usage: return "구독 한도 펼치기"
+            case .usageRefresh: return "구독 한도 새로고침"
+            }
+        }
+
+        static func from(_ action: ActionConfig?) -> ActionKind {
+            guard let type = action?.type.lowercased() else { return .none }
+            switch type {
+            case "launch", "app": return .launch
+            case "key": return .key
+            case "media": return .media
+            case "url", "open": return .url
+            case "shell": return .shell
+            case "applescript": return .applescript
+            case "minimize", "close": return .minimize
+            case "usage": return .usage
+            case "usagerefresh": return .usageRefresh
+            default: return .none
+            }
+        }
+    }
+
+    /// 고를 수 있는 값 하나 (id 는 config.json 에 들어가는 값)
+    struct Choice: Identifiable, Hashable {
+        let id: String
+        let title: String
+    }
+
+    static let mediaKeys: [Choice] = [
+        Choice(id: "volumeUp", title: "볼륨 올리기"), Choice(id: "volumeDown", title: "볼륨 내리기"),
+        Choice(id: "mute", title: "음소거"),
+        Choice(id: "brightnessUp", title: "밝기 올리기"), Choice(id: "brightnessDown", title: "밝기 내리기"),
+        Choice(id: "playPause", title: "재생 · 일시정지"), Choice(id: "next", title: "다음 곡"),
+        Choice(id: "previous", title: "이전 곡"),
+    ]
+
+    static let keyNames: [String] = KeyCodes.map.keys.sorted { a, b in
+        // 글자 한 개짜리 → 기능키 → 나머지 순
+        func rank(_ s: String) -> Int { s.count == 1 ? 0 : (s.hasPrefix("f") && Int(s.dropFirst()) != nil ? 1 : 2) }
+        let (ra, rb) = (rank(a), rank(b))
+        if ra != rb { return ra < rb }
+        if ra == 1 { return Int(a.dropFirst())! < Int(b.dropFirst())! }
+        return a < b
+    }
+
+    static let modifiers: [Choice] = [
+        Choice(id: "cmd", title: "⌘"), Choice(id: "shift", title: "⇧"), Choice(id: "option", title: "⌥"),
+        Choice(id: "control", title: "⌃"), Choice(id: "fn", title: "fn"),
+    ]
+
+    static let usageProviders: [Choice] = [
+        Choice(id: "claude", title: "Claude"), Choice(id: "codex", title: "ChatGPT · Codex"),
+        Choice(id: "gemini", title: "Gemini CLI"),
+    ]
+}
