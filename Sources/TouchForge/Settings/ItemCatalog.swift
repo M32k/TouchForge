@@ -3,7 +3,7 @@ import Foundation
 /// 설정 화면에서 고를 수 있는 아이템·동작 종류
 enum ItemCatalog {
     enum Kind: String, CaseIterable, Identifiable {
-        case usage, app, button, label, clock, battery, cpu, memory, weather, stock, shell, image, marquee
+        case usage, nowPlaying, app, button, label, clock, battery, cpu, memory, weather, stock, shell, image, marquee
         case space, flexibleSpace, close, escape, defaults
 
         var id: String { rawValue }
@@ -11,6 +11,7 @@ enum ItemCatalog {
         var title: String {
             switch self {
             case .usage: return "구독 한도"
+            case .nowPlaying: return "재생 중인 음악"
             case .app: return "앱 바로가기"
             case .button: return "버튼"
             case .label: return "글자"
@@ -34,6 +35,7 @@ enum ItemCatalog {
         var symbol: String {
             switch self {
             case .usage: return "chart.bar.fill"
+            case .nowPlaying: return "music.note"
             case .app: return "square.grid.2x2"
             case .button: return "rectangle.fill"
             case .label: return "textformat"
@@ -57,7 +59,7 @@ enum ItemCatalog {
         /// 추가 메뉴에서 묶을 그룹
         var group: Int {
             switch self {
-            case .usage, .clock, .battery, .cpu, .memory, .weather, .stock, .shell: return 0   // 정보
+            case .usage, .nowPlaying, .clock, .battery, .cpu, .memory, .weather, .stock, .shell: return 0   // 정보
             case .app, .button, .label, .image, .marquee: return 1                                // 버튼·꾸미기
             case .space, .flexibleSpace, .close, .escape, .defaults: return 2                      // 배치
             }
@@ -69,6 +71,7 @@ enum ItemCatalog {
         static func from(_ type: String) -> Kind? {
             switch type.lowercased() {
             case "usage", "limitlens": return .usage
+            case "nowplaying", "music", "now-playing": return .nowPlaying
             case "app", "launcher": return .app
             case "button": return .button
             case "label": return .label
@@ -96,6 +99,9 @@ enum ItemCatalog {
             switch self {
             case .usage:
                 item.style = forLeftArea ? "wide" : "bars"
+            case .nowPlaying:
+                item.style = forLeftArea ? "full" : "icon"
+                item.width = forLeftArea ? 220 : nil
             case .app:
                 item.app = "com.apple.Terminal"
             case .button:
@@ -219,6 +225,20 @@ enum ItemCatalog {
             case .large: return 28
             }
         }
+    }
+
+    /// "음악 세트 넣기": 재생 중인 곡 + 이전 · 재생/일시정지 · 다음 버튼
+    static func musicItems() -> [ItemConfig] {
+        var song = Kind.nowPlaying.makeItem(forLeftArea: true)
+        song.width = 240
+        func control(_ symbol: String, _ key: String) -> ItemConfig {
+            var button = ItemConfig(type: "button")
+            button.symbol = symbol
+            button.width = 44
+            button.action = ActionConfig(type: "media", key: key)
+            return button
+        }
+        return [song, control("backward.fill", "previous"), control("playpause.fill", "playPause"), control("forward.fill", "next")]
     }
 
     /// "예시 모음 넣기" 로 한 번에 넣는 아이템들 (구독 한도 말고 다른 기능을 바로 써 볼 수 있게)

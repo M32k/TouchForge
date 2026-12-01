@@ -348,6 +348,11 @@ struct LayoutEditorView: View {
                     } label: {
                         Label("예시 모음 넣기 — 시계 · 날씨 · 주식 · GIF · 흐르는 글자 · 버튼", systemImage: "sparkles")
                     }
+                    Button {
+                        selectedItem = model.insertItems(ItemCatalog.musicItems(), to: list, after: selectedItem)
+                    } label: {
+                        Label("음악 세트 넣기 — 재생 중인 곡 · ⏮ ⏯ ⏭", systemImage: "music.note.list")
+                    }
                 }
             }
             ForEach(0..<ItemCatalog.Kind.groupTitles.count, id: \.self) { group in
@@ -475,6 +480,10 @@ struct ItemRow: View {
             let name = item.app.map { $0.contains("/") ? ($0 as NSString).lastPathComponent : AppInfo.name(for: $0) } ?? "앱 없음"
             let size = item.iconSize.map { " · 아이콘 \(Int($0))pt" } ?? ""
             return name + size
+        case .nowPlaying:
+            let style = ["full": "앨범 아트 + 곡", "text": "곡 이름만", "icon": "앨범 아트만"][(item.style ?? "full").lowercased()] ?? "앨범 아트 + 곡"
+            let only = item.app.map { " · " + NowPlayingInfo.appName($0) + "만" } ?? ""
+            return style + only
         case .usage:
             let style = ["wide": "넓게", "bars": "미니 막대", "text": "글자만"][(item.style ?? "bars").lowercased()] ?? "미니 막대"
             let providers = item.providers.map { $0.joined(separator: ", ") } ?? "모든 서비스"

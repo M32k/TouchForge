@@ -94,6 +94,18 @@ struct ItemInspector: View {
 
             switch kind {
             case .usage: usageSection
+            case .nowPlaying:
+                nowPlayingSection
+                Section("눌렀을 때") {
+                    ActionEditor(action: $item.action, emptyHint: "기본: 재생 / 일시정지")
+                }
+                .id("action")
+                Section("길게 눌렀을 때") {
+                    ActionEditor(action: $item.longAction, emptyHint: "기본: 다음 곡")
+                }
+                .id("longAction")
+                sizeSection(font: true, icon: false)
+                lookSection
             case .app:
                 appSection
                 Section("눌렀을 때") {
@@ -186,6 +198,55 @@ struct ItemInspector: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    // MARK: 재생 중인 음악
+
+    @ViewBuilder private var nowPlayingSection: some View {
+        Section("지금 감지된 음악") {
+            NowPlayingStatusRow(onlyApp: item.app)
+        }
+        .id("nowPlaying")
+        Section("모양") {
+            Picker("표시", selection: Binding(
+                get: { (item.style ?? "full").lowercased() },
+                set: { item.style = $0 }
+            )) {
+                Text("앨범 아트 + 곡 이름").tag("full")
+                Text("곡 이름만").tag("text")
+                Text("앨범 아트만 (좁은 칸용)").tag("icon")
+            }
+            .pickerStyle(.radioGroup)
+            TextField("표시 형식", text: $item.format.orEmpty, prompt: Text("{title} · {artist}"))
+            Text("{title} 곡 이름, {artist} 가수, {album} 앨범, {app} 재생하는 앱. 예: {artist} - {title}")
+                .font(.caption).foregroundStyle(.secondary)
+            TextField("재생 중인 곡이 없을 때", text: Binding(
+                get: { item.text ?? "재생 중인 음악 없음" },
+                set: { item.text = $0 == "재생 중인 음악 없음" ? nil : $0 }
+            ))
+            TextField("흐르는 속도(초당 pt, 0 이면 멈춤)", text: $item.speed.asText, prompt: Text("30"))
+        }
+        .id("nowPlayingLook")
+        Section("어느 앱의 음악") {
+            Picker("앱", selection: Binding(
+                get: { item.app ?? "" },
+                set: { item.app = $0.isEmpty ? nil : $0 }
+            )) {
+                Text("모든 앱 (맨 먼저 잡힌 것)").tag("")
+                ForEach(NowPlayingCenter.scriptableApps) { app in
+                    Text(app.name).tag(app.id)
+                }
+                if let app = item.app, !NowPlayingCenter.scriptableApps.contains(where: { $0.id == app }) {
+                    Text(NowPlayingInfo.appName(app)).tag(app)
+                }
+            }
+            HStack {
+                TextField("번들 ID 직접 입력", text: $item.app.orEmpty, prompt: Text("예: com.naver.Whale"))
+                Button("앱 고르기…") { if let id = AppInfo.chooseApp() { item.app = id } }
+            }
+            Text("음악 앱 · Spotify 는 직접 물어봐서 항상 잡혀요(처음 한 번 \"자동화\" 허용). 브라우저(유튜브 등)는 macOS 가 알려 줄 때만 잡혀요.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     // MARK: 구독 한도
@@ -484,6 +545,85 @@ struct SliderRow: View {
                 in: range
             )
             .disabled(allowsAuto && value == nil)
+        }
+    }
+}
+
+
+// MARK: - 지금 감지된 음악 (설정 창에서 바로 확인)
+
+final class NowPlayingStatus: ObservableObject {
+    @Published var info: NowPlayingInfo?
+    @Published var checked = false
+    private var observer: UUID?
+
+    func start() {
+        guard observer == nil else { return }
+        observer = NowPlayingCenter.shared.observe { [weak self] info in
+            self?.info = info
+            self?.checked = true
+        }
+    }
+
+    func stop() {
+        if let observer { NowPlayingCenter.shared.remove(observer) }
+        observer = nil
+    }
+
+    deinit { stop() }
+}
+
+struct NowPlayingStatusRow: View {
+    let onlyApp: String?
+    @StateObject private var status = NowPlayingStatus()
+
+    var body: some View {
+        HStack(spacing: 10) {
+            artwork
+                .frame(width: 36, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 2) {
+                if let info = shown {
+                    Text(info.title.isEmpty ? "(제목 없음)" : info.title).font(.headline).lineLimit(1)
+                    Text([info.artist, info.album].filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
+                        .foregroundStyle(.secondary)
+                    Text("\(info.isPlaying ? "▶︎ 재생 중" : "⏸ 일시정지") · \(NowPlayingInfo.appName(info.source).isEmpty ? "앱 모름" : NowPlayingInfo.appName(info.source))")
+                        .font(.caption).foregroundStyle(info.isPlaying ? Color.green : Color.secondary)
+                } else {
+                    Text(status.checked ? "재생 중인 음악이 없어요" : "찾는 중…").font(.headline)
+                    Text(onlyApp.map { NowPlayingInfo.appName($0) + " 에서 재생하면 여기 바로 나와요." } ?? "음악 앱 · Spotify · 브라우저에서 재생하면 여기 바로 나와요.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Button {
+                NowPlayingCenter.shared.refresh()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.borderless)
+            .help("다시 찾기")
+        }
+        .onAppear { status.start() }
+        .onDisappear { status.stop() }
+    }
+
+    private var shown: NowPlayingInfo? {
+        guard let info = status.info else { return nil }
+        if let onlyApp, !onlyApp.isEmpty, info.source.lowercased() != onlyApp.lowercased() { return nil }
+        return info
+    }
+
+    @ViewBuilder private var artwork: some View {
+        if let image = shown?.artwork {
+            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+        } else if let source = shown?.source, let icon = AppInfo.icon(for: source, size: 36) {
+            Image(nsImage: icon).resizable()
+        } else {
+            ZStack {
+                Color(white: 0.3)
+                Image(systemName: "music.note").foregroundStyle(.white)
+            }
         }
     }
 }

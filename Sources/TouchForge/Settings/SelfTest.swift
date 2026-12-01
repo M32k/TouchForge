@@ -78,7 +78,56 @@ enum SelfTest {
         print("[입력 칸 도우미]")
         helperChecks()
 
+        print("[재생 중인 음악]")
+        nowPlayingChecks()
+
         return finish()
+    }
+
+    @MainActor
+    private static func nowPlayingChecks() {
+        let parsed = NowPlayingInfo.parseScriptOutput("playing\n밤바다 산책\n터치포지 밴드\n부산 앨범", source: "com.apple.Music")
+        check(parsed?.title == "밤바다 산책" && parsed?.artist == "터치포지 밴드" && parsed?.album == "부산 앨범" && parsed?.isPlaying == true,
+              "음악 앱 답(재생 중)을 곡 · 가수 · 앨범으로 읽는다")
+        check(NowPlayingInfo.parseScriptOutput("paused\n곡\n가수\n", source: "com.spotify.client")?.isPlaying == false, "일시정지 상태를 읽는다")
+        check(NowPlayingInfo.parseScriptOutput("stopped", source: "com.apple.Music") == nil, "정지 상태면 곡 없음")
+        let info = NowPlayingInfo(title: "곡", artist: "가수", album: "앨범", isPlaying: true)
+        check(info.formatted(nil) == "곡 · 가수", "기본 형식은 '곡 · 가수'")
+        check(info.formatted("{artist} - {title} ({album})") == "가수 - 곡 (앨범)", "형식을 바꿀 수 있다")
+        check(NowPlayingInfo(title: "곡만", artist: "", isPlaying: true).formatted(nil) == "곡만", "가수가 없으면 구분자 없이 곡 이름만")
+
+        check(ItemCatalog.Kind.from("music") == .nowPlaying && ItemCatalog.Kind.from("nowPlaying") == .nowPlaying, "type music / nowPlaying 둘 다 알아본다")
+        var item = ItemCatalog.Kind.nowPlaying.makeItem(forLeftArea: true)
+        item.app = "com.spotify.client"
+        item.format = "{title}"
+        item.text = "조용"
+        item.speed = 0
+        let built = ItemFactory.make(item, identifier: NSTouchBarItem.Identifier("selftest.music"))
+        let view = (built.item as? NSCustomTouchBarItem)?.view as? NowPlayingView
+        check(view != nil && built.widget != nil, "재생 중인 음악 위젯을 만든다")
+        check(view?.onlyApp == "com.spotify.client" && view?.format == "{title}" && view?.placeholder == "조용" && view?.speed == 0, "위젯이 앱 · 형식 · 빈 글자 · 속도 설정을 따른다")
+        check(view?.onTap != nil && view?.onLongPress != nil, "누르기(재생/일시정지) · 길게 누르기(다음 곡) 기본 동작이 있다")
+        let music = ItemCatalog.musicItems()
+        check(music.count == 4 && music.dropFirst().allSatisfy { ActionRunner.isKnownMediaKey($0.action?.key ?? "") }, "음악 세트의 ⏮ ⏯ ⏭ 버튼이 미디어 키를 보낸다")
+        if let data = try? ConfigCodec.encode(TouchForgeConfig(defaultItems: music)),
+           let again = try? ConfigCodec.decode(data) {
+            check(again.defaultItems.first?.type == "nowPlaying" && again.defaultItems.first?.style == "full", "음악 세트를 저장했다 다시 읽어도 같다")
+        } else {
+            check(false, "음악 세트를 저장했다 다시 읽어도 같다")
+        }
+
+        // 실제 감지 (빌드 서버에는 재생 중인 곡이 없으니 결과만 적는다)
+        var detected: NowPlayingInfo?? = .none
+        NowPlayingCenter.shared.detect { detected = .some($0) }
+        let deadline = Date().addingTimeInterval(5)
+        while detected == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        let description: String
+        switch detected {
+        case .some(.some(let found)): description = "\(found.formatted(nil)) (\(found.source))"
+        case .some(.none): description = "재생 중인 곡 없음"
+        case .none: description = "5초 안에 답 없음"
+        }
+        print("  · 이 맥에서 실제로 찾아본 결과: \(description) / MediaRemote 사용 가능: \(MediaRemote.isAvailable ? "예" : "아니요")")
     }
 
     private static func roundTrip(_ config: TouchForgeConfig, name: String) {
@@ -326,6 +375,16 @@ enum SelfTest {
         devDemo.defaultItems = Array(ItemCatalog.installedDevApps().prefix(10)).map { ItemCatalog.appItem($0.id) }
             + [bigButton, ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]
 
+        // 음악 장면: 음악 세트 + 곡 이름만 · 앨범 아트만 모양
+        var musicDemo = config
+        var songText = ItemCatalog.Kind.nowPlaying.makeItem(forLeftArea: true)
+        songText.style = "text"
+        songText.format = "{artist} - {title}"
+        songText.width = 200
+        let songIcon = ItemCatalog.Kind.nowPlaying.makeItem(forLeftArea: false)
+        musicDemo.defaultItems = ItemCatalog.musicItems() + [songText, songIcon, ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]
+        NowPlayingCenter.shared.demo = sampleNowPlaying()
+
         let outputDir = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
         prepareSampleGIF()
@@ -339,6 +398,7 @@ enum SelfTest {
             var useDemo = false
             var scroll: String? = nil
             var useDevDemo = false
+            var useMusic = false
         }
         let scenes = [
             Scene(name: "1-일반", tab: .general),
@@ -359,11 +419,14 @@ enum SelfTest {
             Scene(name: "16-개발도구-바로가기", tab: .layout, item: 0, useDevDemo: true),
             Scene(name: "17-개발도구-바로가기-크기", tab: .layout, item: 0, scroll: "size", useDevDemo: true),
             Scene(name: "18-크기조절-버튼", tab: .layout, item: min(10, ItemCatalog.installedDevApps().count), scroll: "size", useDevDemo: true),
+            Scene(name: "19-재생중인-음악", tab: .layout, item: 0, useMusic: true),
+            Scene(name: "20-재생중인-음악-모양", tab: .layout, item: 0, scroll: "nowPlayingLook", useMusic: true),
+            Scene(name: "21-음악-버튼-다음곡", tab: .layout, item: 3, scroll: "action", useMusic: true),
         ]
 
         var saved = 0
         for scene in scenes {
-            let model = SettingsModel(config: scene.useDevDemo ? devDemo : (scene.useDemo ? demo : config), fileURL: nil)
+            let model = SettingsModel(config: scene.useMusic ? musicDemo : (scene.useDevDemo ? devDemo : (scene.useDemo ? demo : config)), fileURL: nil)
             let root = SettingsView(
                 model: model,
                 tabState: SettingsTabState(scene.tab),
@@ -425,6 +488,23 @@ enum SelfTest {
         return saved == scenes.count ? 0 : 1
     }
 
+    /// 화면 캡처용 예시 곡 (앨범 아트는 그라데이션으로 만든다)
+    static func sampleNowPlaying() -> NowPlayingInfo {
+        let side: CGFloat = 64
+        let art = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSGradient(colors: [NSColor(srgbRed: 1, green: 0.42, blue: 0.42, alpha: 1),
+                                NSColor(srgbRed: 0.36, green: 0.36, blue: 0.95, alpha: 1)])?.draw(in: rect, angle: -45)
+            if let note = NSImage(systemSymbolName: "music.note", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 30, weight: .bold).applying(.init(hierarchicalColor: .white))) {
+                let size = note.size
+                note.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+            }
+            return true
+        }
+        return NowPlayingInfo(title: "밤바다 드라이브", artist: "터치포지 밴드", album: "광안대교 야경",
+                              isPlaying: true, source: "com.apple.Music", artwork: art)
+    }
+
     /// 같은 아이템을 크기만 바꿔 나란히 놓은 줄
     private static func sizeDemoItems() -> [ItemConfig] {
         var items: [ItemConfig] = []
@@ -481,6 +561,8 @@ enum SelfTest {
         let outputDir = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
         prepareSampleGIF()
+        // 재생 중인 곡도 예시 값 (빌드 서버에서는 음악이 나오지 않는다)
+        NowPlayingCenter.shared.demo = sampleNowPlaying()
         // 구독 한도는 예시 값 (빌드 서버에는 로그인된 계정이 없다)
         UsageCache.shared.set(SnapshotBundle.sample.snapshots, updatedAt: Date())
 
@@ -524,6 +606,18 @@ enum SelfTest {
             ("6-개발도구-바로가기", Array(ItemCatalog.installedDevApps().prefix(16)).map { ItemCatalog.appItem($0.id) }
                 + [ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]),
             ("7-크기-조절", sizeDemoItems()),
+            ("8-재생중인-음악", {
+                var text = ItemCatalog.Kind.nowPlaying.makeItem(forLeftArea: true)
+                text.style = "text"
+                text.format = "{artist} - {title}"
+                text.width = 200
+                var long = ItemCatalog.Kind.nowPlaying.makeItem(forLeftArea: true)
+                long.format = "{title} · {artist} · {album}"
+                long.width = 180
+                return ItemCatalog.musicItems() + [ItemConfig(type: "space"), text, ItemConfig(type: "space"),
+                        ItemCatalog.Kind.nowPlaying.makeItem(forLeftArea: false), ItemConfig(type: "space"), long,
+                        ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]
+            }()),
         ]
 
         final class BarBackground: NSView {

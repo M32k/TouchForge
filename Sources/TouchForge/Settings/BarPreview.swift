@@ -105,6 +105,8 @@ struct PreviewChip: View {
             case .space:
                 Color.clear.frame(width: width(16), height: 30)
                     .overlay(Rectangle().strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3, 3])).foregroundStyle(.white.opacity(0.15)))
+            case .nowPlaying:
+                NowPlayingPreview(item: item)
             case .usage:
                 UsagePreview(style: (item.style ?? "bars").lowercased(), providers: item.providers)
                     .frame(width: item.width.map { CGFloat($0) })
@@ -240,5 +242,55 @@ struct UsagePreview: View {
 
     private func color(_ used: Double) -> Color {
         used >= 90 ? Color(red: 1, green: 0.27, blue: 0.23) : (used >= 70 ? .orange : Color(red: 0.19, green: 0.82, blue: 0.35))
+    }
+}
+
+
+/// 재생 중인 음악 미리보기 — 실제로 감지된 곡을 그대로 보여준다
+struct NowPlayingPreview: View {
+    let item: ItemConfig
+    @StateObject private var status = NowPlayingStatus()
+
+    var body: some View {
+        let style = (item.style ?? "full").lowercased()
+        let info = shown
+        HStack(spacing: 6) {
+            if style != "text" {
+                icon(info)
+                    .frame(width: 24, height: 24)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            }
+            if style != "icon" {
+                Text(info.map { $0.formatted(item.format) } ?? (item.text ?? "재생 중인 음악 없음"))
+                    .font(.system(size: CGFloat(item.fontSize ?? 13), weight: .medium))
+                    .foregroundStyle(Color(nsColor: NSColor.fromHex(item.color) ?? .white).opacity(info == nil ? 0.45 : (info!.isPlaying ? 1 : 0.55)))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 4)
+        .frame(width: item.width.map { CGFloat($0) } ?? (style == "icon" ? 32 : 220), height: 30)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: NSColor.fromHex(item.bg) ?? NSColor(white: 0.16, alpha: 1))))
+        .onAppear { status.start() }
+        .onDisappear { status.stop() }
+    }
+
+    private var shown: NowPlayingInfo? {
+        guard let info = status.info else { return nil }
+        if let only = item.app, !only.isEmpty, info.source.lowercased() != only.lowercased() { return nil }
+        return info
+    }
+
+    @ViewBuilder private func icon(_ info: NowPlayingInfo?) -> some View {
+        if let image = info?.artwork {
+            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+        } else if let source = info?.source, let image = AppInfo.icon(for: source, size: 24) {
+            Image(nsImage: image).resizable()
+        } else {
+            ZStack {
+                Color(white: 0.3)
+                Image(systemName: "music.note").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+            }
+        }
     }
 }
