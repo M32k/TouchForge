@@ -64,6 +64,11 @@ struct ItemConfig: Codable {
     // usage 위젯 모양: "bars"(기본, 미니 막대) 또는 "text"(C42 X73 글자만)
     var style: String?
 
+    // 앱 바로가기 (type "app"): 번들 ID 또는 .app 경로. 그 앱 아이콘을 보여주고 누르면 실행한다
+    var app: String?
+    // 아이콘 크기(pt). 앱 아이콘 기본 24, SF Symbol 은 글자 크기에 맞춤
+    var iconSize: Double?
+
     static func label(_ text: String, color: String? = nil) -> ItemConfig {
         var item = ItemConfig(type: "label")
         item.title = text

@@ -18,6 +18,14 @@ enum ItemFactory {
         case "label":
             return wrap(makeButton(config, bordered: false), identifier, config)
 
+        case "app", "launcher":
+            // 앱 바로가기: 앱 아이콘 + 누르면 그 앱 실행 (동작을 따로 정하면 그걸 따른다)
+            var appConfig = config
+            if appConfig.action == nil, let app = appConfig.app {
+                appConfig.action = ActionConfig(type: "launch", app: app)
+            }
+            return wrap(makeButton(appConfig, bordered: true), identifier, appConfig)
+
         case "escape", "esc":
             var c = config
             if c.title == nil && c.symbol == nil { c.title = "esc" }
@@ -152,18 +160,36 @@ enum ItemFactory {
 
     /// symbol(SF Symbol) 또는 image(파일) 로 아이콘을 만든다
     static func loadImage(_ config: ItemConfig, maxHeight: CGFloat) -> NSImage? {
-        if let symbol = config.symbol {
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol)
-            if image == nil { Log.error("SF Symbol 을 찾지 못함: \(symbol)") }
+        let iconSize = config.iconSize.map { CGFloat(min(max($0, 8), 30)) }
+        if let symbol = config.symbol, !symbol.isEmpty {
+            guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: symbol) else {
+                Log.error("SF Symbol 을 찾지 못함: \(symbol)")
+                return nil
+            }
+            if let iconSize, let sized = image.withSymbolConfiguration(.init(pointSize: iconSize, weight: .regular)) {
+                return sized
+            }
             return image
+        }
+        if let app = config.app, !app.isEmpty, (config.image ?? "").isEmpty {
+            let url = app.contains("/") ? ConfigPaths.resolve(app) : NSWorkspace.shared.urlForApplication(withBundleIdentifier: app)
+            guard let url, FileManager.default.fileExists(atPath: url.path) else {
+                Log.error("앱을 찾지 못함: \(app)")
+                return NSImage(systemSymbolName: "questionmark.app", accessibilityDescription: app)
+            }
+            let icon = (NSWorkspace.shared.icon(forFile: url.path).copy() as? NSImage) ?? NSImage()
+            let side = iconSize ?? 24
+            icon.size = NSSize(width: side, height: side)
+            return icon
         }
         if let path = config.image {
             guard let image = NSImage(contentsOf: ConfigPaths.resolve(path)) else {
                 Log.error("이미지를 열지 못함: \(path)")
                 return nil
             }
-            if image.size.height > maxHeight, image.size.height > 0 {
-                image.size = NSSize(width: image.size.width * maxHeight / image.size.height, height: maxHeight)
+            let limit = iconSize ?? maxHeight
+            if image.size.height > limit || iconSize != nil, image.size.height > 0 {
+                image.size = NSSize(width: image.size.width * limit / image.size.height, height: limit)
             }
             return image
         }
