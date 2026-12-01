@@ -18,6 +18,22 @@ struct TouchForgeConfig: Codable {
 
     var isStripMode: Bool { (mode ?? "full").lowercased() == "strip" }
 
+    /// 예전 버전 기본값이던 "컨트롤 스트립에만" 설정을 지금 기본인 "왼쪽 빈 칸" 으로 옮긴 설정.
+    /// 애플 컨트롤 스트립은 그대로 두고, 왼쪽 빈 칸에 TouchForge 가 바로 뜬다.
+    /// 왼쪽 구성에 구독 한도가 없으면 컨트롤 스트립에 있던 구독 한도를 넓은 모양으로 맨 앞에 넣는다
+    func migratedToLeftArea() -> TouchForgeConfig {
+        var copy = self
+        copy.mode = "full"
+        copy.hideControlStrip = false
+        let hasUsage = copy.defaultItems.contains { $0.type.lowercased() == "usage" || $0.type.lowercased() == "limitlens" }
+        if !hasUsage, var usage = (strip ?? []).first(where: { $0.type.lowercased() == "usage" }) {
+            usage.style = "wide"
+            usage.width = nil
+            copy.defaultItems.insert(usage, at: 0)
+        }
+        return copy
+    }
+
     enum CodingKeys: String, CodingKey {
         case mode
         case strip

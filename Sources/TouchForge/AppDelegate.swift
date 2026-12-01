@@ -65,6 +65,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
 
+        // 잠자기에서 깨거나 잠금을 풀면 macOS 가 우리 터치바를 내려 버리는 일이 있어서 다시 띄운다
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(systemCameBack(_:)), name: name, object: nil)
+        }
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(systemCameBack(_:)),
+            name: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil
+        )
+
         reloadConfig()
         Log.info("시작 완료. 설정 파일: \(ConfigPaths.file.path)")
     }
@@ -75,9 +84,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - 설정 / 프리셋
 
+    /// 예전 "컨트롤 스트립에만" 설정을 "왼쪽 빈 칸" 으로 한 번만 옮겼는지
+    static let leftAreaMigrationKey = "migratedStripToLeftArea"
+
     private func reloadConfig() {
         do {
-            let loaded = try store.load()
+            var loaded = try store.load()
+            // 업데이트해도 config.json 은 그대로 남아서, 예전 기본값(컨트롤 스트립에만)이면
+            // 터치바 열기를 눌러야 커스텀이 보였다. 처음 한 번만 왼쪽 빈 칸 모드로 옮긴다
+            // (그 뒤에 사용자가 설정에서 다시 고르면 그대로 둔다)
+            if !UserDefaults.standard.bool(forKey: Self.leftAreaMigrationKey) {
+                UserDefaults.standard.set(true, forKey: Self.leftAreaMigrationKey)
+                if loaded.isStripMode {
+                    loaded = loaded.migratedToLeftArea()
+                    store.save(loaded)
+                    Log.info("컨트롤 스트립 모드 설정을 왼쪽 빈 칸 모드로 옮겼어요. 예전 설정은 config.backup.json")
+                }
+            }
             config = loaded
             configError = nil
             // 애플 터치바 유지 모드: 자동으로 덮지 않고, 컨트롤 스트립에 아이템만 붙인다
@@ -100,6 +123,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         frontmostBundleID = app.bundleIdentifier
         applyPreset(reloaded: false)
+    }
+
+    @objc private func systemCameBack(_ notification: Notification) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self, let config = self.config, !config.isStripMode, self.configError == nil else { return }
+            guard !self.controller.isMinimized, self.currentPresetKey?.hasPrefix("passthrough:") != true else { return }
+            self.controller.present()
+        }
     }
 
     /// 앞에 있는 앱에 맞는 프리셋을 골라 터치바에 반영

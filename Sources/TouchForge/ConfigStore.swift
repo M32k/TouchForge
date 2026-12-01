@@ -27,6 +27,23 @@ final class ConfigStore {
         return try JSONDecoder().decode(TouchForgeConfig.self, from: data)
     }
 
+    /// 설정을 저장한다 (지금 파일은 config.backup.json 으로 남긴다)
+    func save(_ config: TouchForgeConfig) {
+        let fileManager = FileManager.default
+        let backup = ConfigPaths.directory.appendingPathComponent("config.backup.json")
+        do {
+            if fileManager.fileExists(atPath: ConfigPaths.file.path) {
+                if fileManager.fileExists(atPath: backup.path) { try fileManager.removeItem(at: backup) }
+                try fileManager.copyItem(at: ConfigPaths.file, to: backup)
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            try encoder.encode(config).write(to: ConfigPaths.file, options: .atomic)
+        } catch {
+            Log.error("설정 저장 실패: \(error.localizedDescription)")
+        }
+    }
+
     /// 기본 설정으로 되돌린다 (기존 파일은 config.backup.json 으로 보관)
     func resetToDefault() throws {
         let fileManager = FileManager.default
