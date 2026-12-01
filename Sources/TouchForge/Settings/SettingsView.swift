@@ -95,7 +95,7 @@ struct GeneralTab: View {
             }
 
             Section("어디를 바꾸면 되나요") {
-                guide("터치바 구성", "왼쪽 영역, 컨트롤 스트립, 앱별 프리셋에 넣을 아이템과 순서, 버튼 동작")
+                guide("터치바 구성", "표시 방식별 구성(왼쪽 빈 칸 · 전체 덮기 · 컨트롤 스트립)과 앱별 프리셋에 넣을 아이템, 순서, 버튼 동작")
                 guide("예외 앱", "애플 터치바를 그대로 보여줄 앱 (웨일·Safari처럼 자기 버튼이 있는 앱)")
                 guide("구독 한도", "Claude · Codex · Gemini 연결 방법, 새로고침 간격, 메뉴바 표시")
             }
@@ -171,9 +171,10 @@ struct LayoutEditorView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             List(selection: $selectedList) {
-                Section("터치바") {
-                    Label("기본 (왼쪽 영역)", systemImage: "rectangle.lefthalf.inset.filled").tag(BarListKey.leftDefault)
-                    Label("컨트롤 스트립", systemImage: "rectangle.righthalf.inset.filled").tag(BarListKey.strip)
+                Section("표시 방식별 구성") {
+                    listLabel("왼쪽 빈 칸", "rectangle.lefthalf.inset.filled", .leftDefault)
+                    listLabel("전체 덮기", "rectangle.inset.filled", .fullBar)
+                    listLabel("컨트롤 스트립", "rectangle.righthalf.inset.filled", .strip)
                 }
                 Section("앱별 프리셋") {
                     if model.presetApps.isEmpty {
@@ -214,6 +215,21 @@ struct LayoutEditorView: View {
             }
             .padding(8)
         }
+    }
+
+    /// 지금 표시 방식에서 쓰이는 구성에는 "사용 중" 표시
+    private func listLabel(_ title: String, _ symbol: String, _ key: BarListKey) -> some View {
+        let inUse = key == .strip ? model.displayMode == .stripOnly : model.activeList == key
+        return HStack {
+            Label(title, systemImage: symbol)
+            Spacer()
+            if inUse {
+                Text("사용 중").font(.caption2.bold()).foregroundStyle(.white)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Capsule().fill(Color.accentColor))
+            }
+        }
+        .tag(key)
     }
 
     private func addPreset(_ bundleID: String) {
@@ -263,14 +279,17 @@ struct LayoutEditorView: View {
         VStack(alignment: .leading, spacing: 3) {
             switch list {
             case .leftDefault:
-                Text("기본 (왼쪽 영역)").font(.title3.bold())
-                Text("앱별 프리셋이 없는 앱에서 왼쪽 빈 칸에 띄울 구성이에요.").foregroundStyle(.secondary)
+                Text("왼쪽 빈 칸").font(.title3.bold())
+                Text("표시 방식이 「왼쪽 빈 칸」일 때, 오른쪽 애플 컨트롤 스트립 옆에 띄울 구성이에요.").foregroundStyle(.secondary)
+            case .fullBar:
+                Text("전체 덮기").font(.title3.bold())
+                Text("표시 방식이 「전체 덮기」일 때, 또는 「컨트롤 스트립」 방식에서 아이콘을 눌러 열었을 때 터치바 전체에 띄울 구성이에요. 볼륨 · 밝기 버튼도 직접 넣을 수 있어요.").foregroundStyle(.secondary)
             case .strip:
                 Text("컨트롤 스트립").font(.title3.bold())
                 Text("오른쪽 애플 컨트롤 스트립 안에 끼워 넣을 작은 아이템이에요. 자리가 좁아서 2~3개가 알맞아요.").foregroundStyle(.secondary)
             case .app(let bundleID):
                 Text(AppInfo.name(for: bundleID)).font(.title3.bold())
-                Text("\(bundleID) 이(가) 앞에 있을 때 띄울 구성이에요. '기본 구성 넣기' 칸에는 기본(왼쪽) 아이템이 그대로 들어가요.")
+                Text("\(bundleID) 이(가) 앞에 있을 때 띄울 구성이에요. '기본 구성 넣기' 칸에는 지금 표시 방식의 구성이 그대로 들어가요.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -278,8 +297,14 @@ struct LayoutEditorView: View {
 
     @ViewBuilder private var notice: some View {
         switch list {
-        case .strip where model.displayMode != .stripOnly:
-            NoticeView(text: "지금 표시 방식(\(model.displayMode.title))에서는 컨트롤 스트립 구성이 쓰이지 않아요. 일반 탭에서 '컨트롤 스트립에만 추가'를 고르면 나와요.")
+        case .fullBar where model.slots(.fullBar).isEmpty:
+            NoticeView(text: "비어 있으면 「왼쪽 빈 칸」 구성을 그대로 써요. 전체 덮기용으로 따로 꾸미려면 아이템을 추가하거나 복사해 오세요.",
+                       actionTitle: "왼쪽 빈 칸 구성 복사해 오기") { model.copyItems(from: .leftDefault, to: .fullBar) }
+        case .leftDefault, .fullBar, .strip:
+            if let mode = model.displayMode(for: list), mode != model.displayMode {
+                NoticeView(text: "지금 표시 방식(\(model.displayMode.title))에서는 이 구성이 쓰이지 않아요.",
+                           actionTitle: "이 방식으로 바꾸기") { model.displayMode = mode }
+            }
         case .app(let bundleID) where model.passthrough.contains(bundleID):
             NoticeView(text: "이 앱은 예외 앱 목록에 있어서 이 프리셋 대신 애플 터치바가 나와요.",
                        actionTitle: "예외 목록에서 빼기") { model.removePassthrough(bundleID) }
@@ -289,10 +314,13 @@ struct LayoutEditorView: View {
     }
 
     private var previewLayout: BarPreview.Layout {
-        if list == .strip { return .controlStrip }
-        switch model.displayMode {
-        case .leftArea, .stripOnly: return .leftArea(controlStrip: true)
+        switch list {
+        case .strip: return .controlStrip
+        case .leftDefault: return .leftArea(controlStrip: true)
         case .fullBar: return .leftArea(controlStrip: false)
+        case .app:
+            return model.activeList == .fullBar || model.displayMode == .fullBar
+                ? .leftArea(controlStrip: false) : .leftArea(controlStrip: true)
         }
     }
 
@@ -302,7 +330,7 @@ struct LayoutEditorView: View {
 
     private func expandDefaults(_ item: ItemConfig) -> [ItemConfig] {
         guard case .app = list, item.type.lowercased() == "defaults" else { return [item] }
-        return model.slots(.leftDefault).map(\.item)
+        return model.baseItems
     }
 
     private var addMenu: some View {

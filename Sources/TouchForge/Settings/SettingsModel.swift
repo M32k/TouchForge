@@ -25,6 +25,7 @@ enum ConfigCodec {
 /// 설정 화면에서 편집하는 터치바 목록 하나
 enum BarListKey: Hashable {
     case leftDefault          // 기본(왼쪽 영역) — JSON "default"
+    case fullBar              // 터치바 전체 덮기 — JSON "fullBar"
     case strip                // 컨트롤 스트립 — JSON "strip"
     case app(String)          // 앱별 프리셋 — JSON "apps"[번들 ID]
 }
@@ -54,11 +55,11 @@ enum DisplayMode: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .leftArea:
-            return "오른쪽 애플 컨트롤 스트립(밝기·볼륨 등)은 그대로 두고, 왼쪽 빈 칸에 TouchForge 를 띄워요. 예외 앱에서는 애플 터치바가 나와요."
+            return "오른쪽 애플 컨트롤 스트립(밝기·볼륨 등)은 그대로 두고, 왼쪽 빈 칸에 TouchForge 를 띄워요. 예외 앱에서는 애플 터치바가 나와요. 「왼쪽 빈 칸」 구성을 써요."
         case .stripOnly:
-            return "애플 터치바를 항상 유지하고, 오른쪽 컨트롤 스트립 안에 작은 아이템만 끼워 넣어요. TouchForge 아이콘을 누르면 왼쪽 구성이 열려요."
+            return "애플 터치바를 항상 유지하고, 오른쪽 컨트롤 스트립 안에 작은 아이템만 끼워 넣어요(「컨트롤 스트립」 구성). TouchForge 아이콘을 누르면 「전체 덮기」 구성이 열려요."
         case .fullBar:
-            return "오른쪽 컨트롤 스트립까지 덮고 터치바 전체를 써요. 볼륨·밝기 버튼이 필요하면 직접 넣어야 해요."
+            return "오른쪽 컨트롤 스트립까지 덮고 터치바 전체를 써요. 볼륨·밝기 버튼이 필요하면 직접 넣어야 해요. 「전체 덮기」 구성을 써요(비어 있으면 왼쪽 빈 칸 구성)."
         }
     }
 }
@@ -116,6 +117,7 @@ final class SettingsModel: ObservableObject {
         self.config = config
         var newLists: [BarListKey: [BarSlot]] = [
             .leftDefault: config.defaultItems.map { BarSlot(item: $0) },
+            .fullBar: (config.fullBarItems ?? []).map { BarSlot(item: $0) },
             .strip: (config.strip ?? []).map { BarSlot(item: $0) },
         ]
         let apps = config.apps ?? [:]
@@ -132,6 +134,8 @@ final class SettingsModel: ObservableObject {
     func buildConfig() -> TouchForgeConfig {
         var result = config
         result.defaultItems = (lists[.leftDefault] ?? []).map(\.item)
+        let fullBar = (lists[.fullBar] ?? []).map(\.item)
+        result.fullBarItems = fullBar.isEmpty ? nil : fullBar
         let strip = (lists[.strip] ?? []).map(\.item)
         result.strip = strip
         var apps: [String: [ItemConfig]] = [:]
@@ -220,6 +224,33 @@ final class SettingsModel: ObservableObject {
                 config.hideControlStrip = true
             }
         }
+    }
+
+    /// 지금 표시 방식에서 실제로 쓰이는 구성
+    var activeList: BarListKey {
+        switch displayMode {
+        case .leftArea: return .leftDefault
+        case .fullBar, .stripOnly:
+            return slots(.fullBar).isEmpty ? .leftDefault : .fullBar
+        }
+    }
+
+    /// 지금 표시 방식의 기본 구성 (앱 프리셋의 "기본 구성 넣기" 가 펼쳐지는 내용)
+    var baseItems: [ItemConfig] { slots(activeList).map(\.item) }
+
+    /// 이 구성을 쓰는 표시 방식
+    func displayMode(for key: BarListKey) -> DisplayMode? {
+        switch key {
+        case .leftDefault: return .leftArea
+        case .fullBar: return .fullBar
+        case .strip: return .stripOnly
+        case .app: return nil
+        }
+    }
+
+    /// 다른 구성의 아이템을 통째로 복사해 온다
+    func copyItems(from source: BarListKey, to target: BarListKey) {
+        lists[target] = slots(source).map { BarSlot(item: $0.item) }
     }
 
     // MARK: 목록 편집
@@ -345,7 +376,7 @@ final class SettingsModel: ObservableObject {
     func expandedItems(_ key: BarListKey) -> [ItemConfig] {
         let items = slots(key).map(\.item)
         guard case .app = key else { return items }
-        let defaults = slots(.leftDefault).map(\.item)
+        let defaults = baseItems
         return items.flatMap { $0.type.lowercased() == "defaults" ? defaults : [$0] }
     }
 }

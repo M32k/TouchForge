@@ -84,7 +84,66 @@ enum SelfTest {
         print("[예전 설정 옮기기]")
         migrationChecks()
 
+        print("[표시 방식별 구성]")
+        layoutChecks()
+
+        print("[Gemini 웹 사용량]")
+        geminiWebChecks()
+
         return finish()
+    }
+
+    @MainActor
+    private static func layoutChecks() {
+        var config = TouchForgeConfig(defaultItems: [ItemConfig(type: "usage"), ItemConfig(type: "close")])
+        config.mode = "full"
+        config.hideControlStrip = false
+        config.fullBarItems = [ItemConfig(type: "clock"), ItemConfig(type: "battery"), ItemConfig(type: "close")]
+        check(config.baseItems.first?.type == "usage", "왼쪽 빈 칸 방식은 「왼쪽 빈 칸」 구성을 쓴다")
+        config.hideControlStrip = true
+        check(config.baseItems.first?.type == "clock" && config.baseItems.count == 3, "전체 덮기 방식은 「전체 덮기」 구성을 쓴다")
+        config.fullBarItems = []
+        check(config.baseItems.first?.type == "usage", "전체 덮기 구성이 비어 있으면 왼쪽 빈 칸 구성을 쓴다")
+        config.fullBarItems = [ItemConfig(type: "clock")]
+        if let data = try? ConfigCodec.encode(config), let again = try? ConfigCodec.decode(data),
+           let text = String(data: data, encoding: .utf8) {
+            check(again.fullBarItems?.first?.type == "clock" && text.contains("\"fullBar\""), "전체 덮기 구성이 config.json 의 \"fullBar\" 로 저장된다")
+        } else {
+            check(false, "전체 덮기 구성이 config.json 의 \"fullBar\" 로 저장된다")
+        }
+
+        let model = SettingsModel(config: config, fileURL: nil)
+        check(model.activeList == .fullBar, "설정 창: 지금 쓰이는 구성을 알아본다 (전체 덮기)")
+        model.displayMode = .leftArea
+        check(model.activeList == .leftDefault, "설정 창: 표시 방식을 바꾸면 쓰이는 구성도 바뀐다")
+        model.copyItems(from: .leftDefault, to: .fullBar)
+        check(model.slots(.fullBar).map(\.item.type) == ["usage", "close"], "왼쪽 빈 칸 구성을 전체 덮기로 복사해 온다")
+        let built = model.buildConfig()
+        check(built.fullBarItems?.count == 2 && built.defaultItems.count == 2, "두 구성이 따로 저장된다")
+        model.addPreset("com.apple.Terminal")
+        model.displayMode = .fullBar
+        _ = model.addItem(.clock, to: .fullBar)
+        check(model.expandedItems(.app("com.apple.Terminal")).contains { $0.type == "clock" }, "앱 프리셋의 '기본 구성'은 지금 표시 방식의 구성으로 펼쳐진다")
+    }
+
+    @MainActor
+    private static func geminiWebChecks() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 20, minute: 0))!
+        let current = GeminiProvider.parseUsageCard("현재 사용량\ninfo\n42% 사용됨\n오전 12:09에 초기화", id: "five_hour", title: "5시간", minutes: 300, now: now)
+        let expected = calendar.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 0, minute: 9))
+        check(current?.usedPercent == 42 && current?.resetsAt == expected, "Gemini 현재 사용량: 42% · 다음 날 오전 12:09 초기화")
+        let weekly = GeminiProvider.parseUsageCard("주간 한도\n12월 8일 오후 6:09에 초기화\n7% 사용됨", id: "weekly", title: "주간", minutes: 10_080, now: now)
+        check(weekly?.usedPercent == 7 && weekly?.resetsAt == calendar.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 18, minute: 9)),
+              "Gemini 주간 한도: 7% · 12월 8일 오후 6:09 초기화")
+        let english = GeminiProvider.parseUsageCard("Weekly limit\nResets Dec 8, 6:09 PM\n13% used", id: "weekly", title: "주간", minutes: 10_080, now: now)
+        check(english?.usedPercent == 13 && english?.resetsAt == calendar.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 18, minute: 9)),
+              "Gemini 영어 화면도 읽는다")
+        check(GeminiProvider.planLabel(fromHeader: "사용량 한도\nPRO") == "Pro", "Gemini 요금제 표시(PRO)")
+        check(ProviderID.gemini.autoOrder.contains(.webLogin) && ProviderID.gemini.webService == .gemini, "Gemini 에 웹 로그인 방식이 있다")
+        check(WebService.gemini.cookieDomain == "google.com" && WebService.gemini.exactCookieHosts?.contains(".google.com") == true,
+              "Gemini 는 Google 계정 쿠키(.google.com)만 가져온다")
     }
 
     @MainActor
@@ -430,7 +489,29 @@ enum SelfTest {
             var scroll: String? = nil
             var useDevDemo = false
             var useMusic = false
+            var custom: TouchForgeConfig? = nil
+            var realUsage = false
         }
+
+        // 표시 방식별 구성: 전체 덮기 방식 + 전체 덮기 전용 구성(볼륨 · 밝기 버튼 포함)
+        var fullDemo = config
+        fullDemo.mode = "full"
+        fullDemo.hideControlStrip = true
+        var fullUsage = ItemCatalog.Kind.usage.makeItem(forLeftArea: true)
+        fullUsage.style = "wide"
+        func mediaButton(_ symbol: String, _ key: String) -> ItemConfig {
+            var button = ItemConfig(type: "button")
+            button.symbol = symbol
+            button.width = 44
+            button.action = ActionConfig(type: "media", key: key)
+            return button
+        }
+        fullDemo.fullBarItems = [fullUsage, ItemCatalog.Kind.nowPlaying.makeItem(forLeftArea: true), ItemConfig(type: "flexibleSpace"),
+                                 mediaButton("sun.min", "brightnessDown"), mediaButton("sun.max", "brightnessUp"),
+                                 mediaButton("speaker.wave.1", "volumeDown"), mediaButton("speaker.wave.3", "volumeUp"),
+                                 ItemConfig(type: "clock"), ItemConfig(type: "close")]
+        var emptyFull = config
+        emptyFull.fullBarItems = nil
         let scenes = [
             Scene(name: "1-일반", tab: .general),
             Scene(name: "2-구성-구독한도", tab: .layout, list: .leftDefault, item: 0),
@@ -453,15 +534,21 @@ enum SelfTest {
             Scene(name: "19-재생중인-음악", tab: .layout, item: 0, useMusic: true),
             Scene(name: "20-재생중인-음악-모양", tab: .layout, item: 0, scroll: "nowPlayingLook", useMusic: true),
             Scene(name: "21-음악-버튼-다음곡", tab: .layout, item: 3, scroll: "action", useMusic: true),
+            Scene(name: "22-구성-전체덮기-비어있음", tab: .layout, list: .fullBar, custom: emptyFull),
+            Scene(name: "23-구성-전체덮기", tab: .layout, list: .fullBar, item: 5, custom: fullDemo),
+            Scene(name: "24-구성-왼쪽빈칸-안쓰임", tab: .layout, list: .leftDefault, item: 0, custom: fullDemo),
+            Scene(name: "25-구독한도-설정", tab: .usage, realUsage: true),
         ]
 
         var saved = 0
         for scene in scenes {
-            let model = SettingsModel(config: scene.useMusic ? musicDemo : (scene.useDevDemo ? devDemo : (scene.useDemo ? demo : config)), fileURL: nil)
+            let model = SettingsModel(config: scene.custom ?? (scene.useMusic ? musicDemo : (scene.useDevDemo ? devDemo : (scene.useDemo ? demo : config))), fileURL: nil)
             let root = SettingsView(
                 model: model,
                 tabState: SettingsTabState(scene.tab),
-                usageContent: AnyView(Text("구독 한도 설정").frame(maxWidth: .infinity, maxHeight: .infinity)),
+                usageContent: scene.realUsage
+                    ? AnyView(UsageSettingsView().environmentObject(UsageStore.shared))
+                    : AnyView(Text("구독 한도 설정").frame(maxWidth: .infinity, maxHeight: .infinity)),
                 onPreviewOnTouchBar: { _ in },
                 initialList: scene.list,
                 initialItemIndex: scene.item,
