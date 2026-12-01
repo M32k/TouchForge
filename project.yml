@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.6.0"
+    MARKETING_VERSION: "0.6.1"
     CURRENT_PROJECT_VERSION: "2"
     # 기본은 "Sign to Run Locally"(임시 서명). 위젯이 안 보이면 Xcode 에서 Team 을 고르세요.
     CODE_SIGN_STYLE: Manual
