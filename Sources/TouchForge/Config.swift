@@ -15,6 +15,9 @@ struct TouchForgeConfig: Codable {
     var defaultItems: [ItemConfig]
     /// "터치바 전체 덮기" 구성 (JSON 키: "fullBar"). 비어 있으면 왼쪽 빈 칸 구성을 쓴다
     var fullBarItems: [ItemConfig]?
+    /// 예외 앱(passthrough)이 앞에 있어 애플 터치바가 나올 때, 오른쪽 컨트롤 스트립 안에 넣을 작은 아이템.
+    /// 없으면(nil) 재생 중인 음악 칸 하나, 빈 목록이면 넣지 않는다
+    var passthroughStrip: [ItemConfig]?
     /// 앱별 프리셋. 키는 번들 ID (예: "com.apple.Safari")
     var apps: [String: [ItemConfig]]?
 
@@ -23,6 +26,18 @@ struct TouchForgeConfig: Codable {
     /// 컨트롤 스트립까지 덮는 방식이면 "전체 덮기" 구성을 쓴다
     /// (전체 덮기 모드, 또는 컨트롤 스트립 모드에서 아이콘을 눌러 연 터치바)
     var usesFullBarLayout: Bool { hideControlStrip ?? true }
+
+    /// 예외 앱에서 컨트롤 스트립에 넣을 기본 아이템: 재생 중인 곡 이름 (누르면 재생/일시정지, 길게 누르면 다음 곡)
+    static var defaultPassthroughStrip: [ItemConfig] {
+        var song = ItemConfig(type: "nowPlaying")
+        song.style = "text"
+        song.width = 120
+        song.fontSize = 11
+        song.text = "♪"
+        return [song]
+    }
+
+    var effectivePassthroughStrip: [ItemConfig] { passthroughStrip ?? Self.defaultPassthroughStrip }
 
     /// 지금 표시 방식에서 쓰는 기본 구성
     var baseItems: [ItemConfig] {
@@ -53,6 +68,7 @@ struct TouchForgeConfig: Codable {
         case hideControlStrip
         case defaultItems = "default"
         case fullBarItems = "fullBar"
+        case passthroughStrip
         case apps
     }
 }

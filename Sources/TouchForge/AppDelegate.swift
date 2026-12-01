@@ -84,6 +84,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - 설정 / 프리셋
 
+    /// 예외 앱용 컨트롤 스트립 아이템을 지금 넣어 두었는지
+    private var passthroughStripInstalled = false
+
     /// 예전 "컨트롤 스트립에만" 설정을 "왼쪽 빈 칸" 으로 한 번만 옮겼는지
     static let leftAreaMigrationKey = "migratedStripToLeftArea"
 
@@ -105,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             configError = nil
             // 애플 터치바 유지 모드: 자동으로 덮지 않고, 컨트롤 스트립에 아이템만 붙인다
             controller.autoPresent = !loaded.isStripMode
+            passthroughStripInstalled = false
             controller.installStripItems(loaded.isStripMode ? (loaded.strip ?? []) : [])
             if loaded.isStripMode { controller.hideIfShown() }
         } catch {
@@ -164,11 +168,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        // 전체 모드에서도 passthrough 앱에서는 애플 터치바를 보여준다
+        // 전체 모드에서도 passthrough 앱에서는 애플 터치바를 보여준다.
+        // 그동안 오른쪽 컨트롤 스트립 안에는 작은 아이템(기본: 재생 중인 음악)을 넣어 둔다
         if let bundleID = frontmostBundleID, config.passthrough?.contains(bundleID) == true {
             currentPresetKey = "passthrough:\(bundleID)"
             controller.hideIfShown()
+            if !passthroughStripInstalled {
+                controller.installStripItems(config.effectivePassthroughStrip)
+                passthroughStripInstalled = true
+            }
             return
+        }
+        if passthroughStripInstalled {
+            controller.installStripItems([])
+            passthroughStripInstalled = false
         }
         let comingBackFromPassthrough = currentPresetKey?.hasPrefix("passthrough:") == true
 
