@@ -31,6 +31,30 @@ jobs:
           lipo -archs build/TouchForge.app/Contents/MacOS/TouchForge | grep -q x86_64
           ls build/TouchForge.app/Contents/PlugIns/TouchForgeWidget.appex
 
+      - name: 설정 저장 · 설정 화면 동작 검사
+        timeout-minutes: 3
+        run: build/TouchForge.app/Contents/MacOS/TouchForge --selftest
+
+      - name: 설정 창 캡처
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: build/TouchForge.app/Contents/MacOS/TouchForge --snapshot "$PWD/snapshots"
+
+      - name: 캡처를 ci-snapshots 브랜치에 올리기
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cd snapshots
+          git init -q -b ci-snapshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "설정 화면 캡처 (${GITHUB_SHA::7})"
+          git push -qf "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-snapshots
+
       - name: zip 으로 묶기
         run: cd build && ditto -c -k --keepParent TouchForge.app TouchForge.zip
 
