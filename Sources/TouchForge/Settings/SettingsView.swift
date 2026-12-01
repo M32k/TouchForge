@@ -472,6 +472,9 @@ struct ItemRow: View {
             case .launch: return "→ " + AppInfo.name(for: action.app ?? "")
             case .key: return "→ " + ((action.modifiers ?? []).compactMap { m in ItemCatalog.modifiers.first { $0.id == m.lowercased() }?.title }.joined()) + (action.key ?? "")
             case .url: return "→ " + (action.url ?? "")
+            case .media:
+                let key = (action.key ?? "").lowercased()
+                return "→ " + (ItemCatalog.mediaKeys.first { $0.id.lowercased() == key }?.title ?? kind.title)
             default: return "→ " + kind.title
             }
         }
