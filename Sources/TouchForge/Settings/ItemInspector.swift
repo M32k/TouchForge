@@ -244,7 +244,7 @@ struct ItemInspector: View {
                 TextField("번들 ID 직접 입력", text: $item.app.orEmpty, prompt: Text("예: com.naver.Whale"))
                 Button("앱 고르기…") { if let id = AppInfo.chooseApp() { item.app = id } }
             }
-            Text("음악 앱 · Spotify 는 직접 물어봐서 항상 잡혀요(처음 한 번 \"자동화\" 허용). 브라우저(유튜브 등)는 macOS 가 알려 줄 때만 잡혀요.")
+            Text("음악 앱 · Spotify 는 직접 물어봐서 항상 잡혀요(처음 한 번 \"자동화\" 허용). 유튜브 · 유튜브 뮤직 · 사운드클라우드 같은 웹사이트에서 트는 음악도 잡혀요(앨범 그림 대신 브라우저 아이콘).")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
