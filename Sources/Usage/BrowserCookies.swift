@@ -79,7 +79,7 @@ enum BrowserCookies {
         }
 
         for dbPath in dbPaths {
-            if let rows = readCookieDB(dbPath, host: service.host),
+            if let rows = readCookieDB(dbPath, host: service.cookieDomain, exactHosts: service.exactCookieHosts),
                let decrypted = decryptRows(rows, key: key, browser: browser.name),
                !decrypted.isEmpty {
                 return decrypted
@@ -128,7 +128,7 @@ enum BrowserCookies {
     }
 
     /// 쿠키 DB 를 임시로 복사해서(브라우저가 잠가 둘 수 있음) 읽는다
-    private static func readCookieDB(_ path: URL, host: String) -> [EncryptedCookie]? {
+    private static func readCookieDB(_ path: URL, host: String, exactHosts: [String]? = nil) -> [EncryptedCookie]? {
         let temp = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("tf-cookies-\(UUID().uuidString).db")
         defer { try? FileManager.default.removeItem(at: temp) }
@@ -145,7 +145,7 @@ enum BrowserCookies {
         }
         defer { sqlite3_close(db) }
 
-        let sql = "SELECT name, value, encrypted_value FROM cookies WHERE host_key LIKE ?"
+        let sql = "SELECT name, value, encrypted_value, host_key FROM cookies WHERE host_key LIKE ?"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
@@ -162,6 +162,8 @@ enum BrowserCookies {
                 let length = Int(sqlite3_column_bytes(stmt, 2))
                 encrypted = Data(bytes: blob, count: length)
             }
+            let hostKey = sqlite3_column_text(stmt, 3).map { String(cString: $0) } ?? ""
+            if let exactHosts, !exactHosts.contains(hostKey) { continue }
             if !name.isEmpty { cookies.append(EncryptedCookie(name: name, plainValue: plain, encrypted: encrypted)) }
         }
         return cookies
@@ -244,14 +246,14 @@ enum BrowserCookies {
         ]
         for path in paths {
             guard let data = try? Data(contentsOf: path) else { continue }
-            let cookies = parseBinaryCookies(data, host: service.host)
+            let cookies = parseBinaryCookies(data, host: service.cookieDomain, exactHosts: service.exactCookieHosts)
             if !cookies.isEmpty { return cookies }
         }
         return nil
     }
 
     /// Safari binarycookies 포맷 파서 (필요한 부분만)
-    private static func parseBinaryCookies(_ data: Data, host: String) -> [Found] {
+    private static func parseBinaryCookies(_ data: Data, host: String, exactHosts: [String]? = nil) -> [Found] {
         func u32be(_ offset: Int) -> Int? {
             guard offset + 4 <= data.count else { return nil }
             return (Int(data[offset]) << 24) | (Int(data[offset + 1]) << 16) | (Int(data[offset + 2]) << 8) | Int(data[offset + 3])
@@ -293,6 +295,7 @@ enum BrowserCookies {
                 guard let url = cString(base + urlOffset) else { continue }
                 let domain = url.hasPrefix(".") ? String(url.dropFirst()) : url
                 guard domain.hasSuffix(host) else { continue }
+                if let exactHosts, !exactHosts.contains(url) { continue }
                 guard let name = cString(base + nameOffset),
                       let value = cString(base + valueOffset),
                       !name.isEmpty, !value.isEmpty else { continue }

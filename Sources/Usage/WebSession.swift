@@ -5,11 +5,30 @@ import WebKit
 enum WebService: String, CaseIterable {
     case claude
     case chatgpt
+    case gemini
 
     var host: String {
         switch self {
         case .claude: return "claude.ai"
         case .chatgpt: return "chatgpt.com"
+        case .gemini: return "gemini.google.com"
+        }
+    }
+
+    /// 로그인 쿠키가 붙는 도메인. Gemini 는 Google 계정 쿠키(.google.com)를 쓴다
+    var cookieDomain: String {
+        switch self {
+        case .gemini: return "google.com"
+        default: return host
+        }
+    }
+
+    /// 브라우저에서 가져올 쿠키의 정확한 도메인 (nil 이면 cookieDomain 으로 끝나는 모두).
+    /// Google 은 하위 도메인(메일 등) 쿠키가 많아서 계정 공통 쿠키와 gemini 것만 가져온다
+    var exactCookieHosts: [String]? {
+        switch self {
+        case .gemini: return ["google.com", ".google.com", "gemini.google.com", ".gemini.google.com"]
+        default: return nil
         }
     }
 
@@ -17,6 +36,7 @@ enum WebService: String, CaseIterable {
         switch self {
         case .claude: return URL(string: "https://claude.ai/login")!
         case .chatgpt: return URL(string: "https://chatgpt.com/auth/login")!
+        case .gemini: return URL(string: "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgemini.google.com%2Fusage")!
         }
     }
 
@@ -30,6 +50,7 @@ enum WebService: String, CaseIterable {
         switch self {
         case .claude: return ["sessionKey"]
         case .chatgpt: return ["__Secure-next-auth.session-token"]
+        case .gemini: return ["__Secure-1PSID", "__Secure-3PSID", "SID"]
         }
     }
 
@@ -38,6 +59,7 @@ enum WebService: String, CaseIterable {
         switch self {
         case .claude: return ["claude.ai", "anthropic.com"]
         case .chatgpt: return ["chatgpt.com", "openai.com"]
+        case .gemini: return ["google.com"]
         }
     }
 
@@ -45,6 +67,7 @@ enum WebService: String, CaseIterable {
         switch self {
         case .claude: return "Claude 로그인"
         case .chatgpt: return "ChatGPT 로그인"
+        case .gemini: return "Gemini(Google) 로그인"
         }
     }
 }
@@ -80,7 +103,7 @@ final class WebSessionManager: NSObject, WKNavigationDelegate {
     static func isLoggedIn(_ service: WebService) async -> Bool {
         let cookies = await allCookies()
         return cookies.contains { cookie in
-            cookie.domain.hasSuffix(service.host)
+            cookie.domain.hasSuffix(service.cookieDomain)
                 && service.sessionCookiePrefixes.contains { cookie.name.hasPrefix($0) }
         }
     }
@@ -90,16 +113,18 @@ final class WebSessionManager: NSObject, WKNavigationDelegate {
         let store = dataStore.httpCookieStore
         let names = Set(pairs.map(\.name))
         // 예전 로그인 쿠키가 다른 도메인 표기로 남아 있으면 지운다
-        for cookie in await allCookies() where cookie.domain.hasSuffix(service.host) && names.contains(cookie.name) {
+        for cookie in await allCookies() where cookie.domain.hasSuffix(service.cookieDomain) && names.contains(cookie.name) {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 store.delete(cookie) { continuation.resume() }
             }
         }
         for pair in pairs {
+            // __Host- 쿠키는 도메인 없이(정확한 호스트) 넣어야 받아 준다
+            let isHostOnly = pair.name.hasPrefix("__Host-")
             let properties: [HTTPCookiePropertyKey: Any] = [
                 .name: pair.name,
                 .value: pair.value,
-                .domain: "." + service.host,
+                .domain: isHostOnly ? service.host : "." + service.cookieDomain,
                 .path: "/",
                 .secure: "TRUE",
                 .expires: Date().addingTimeInterval(365 * 24 * 3_600),
@@ -141,6 +166,8 @@ final class WebSessionManager: NSObject, WKNavigationDelegate {
                 throw UsageError("sessionKey 를 찾지 못했어요. sk-ant-sid 로 시작하는 값이나 Cookie 헤더 전체를 붙여 넣어 주세요")
             case .chatgpt:
                 throw UsageError("__Secure-next-auth.session-token 쿠키를 찾지 못했어요. Cookie 헤더 전체를 붙여 넣어 주세요")
+            case .gemini:
+                throw UsageError("Google 로그인 쿠키(__Secure-1PSID 등)를 찾지 못했어요. gemini.google.com 의 Cookie 헤더 전체를 붙여 넣어 주세요")
             }
         }
         await install(pairs, for: service)
@@ -160,6 +187,8 @@ final class WebSessionManager: NSObject, WKNavigationDelegate {
                 throw UsageError("브라우저에서 claude.ai 로그인 쿠키를 찾지 못했어요. Chrome(또는 Safari)에서 claude.ai 에 로그인돼 있는지 확인하고, 키체인 허용 창이 뜨면 「허용」을 눌러 주세요")
             case .chatgpt:
                 throw UsageError("브라우저에서 chatgpt.com 로그인 쿠키를 찾지 못했어요. Chrome(또는 Safari)에서 chatgpt.com 에 로그인돼 있는지 확인해 주세요")
+            case .gemini:
+                throw UsageError("브라우저에서 Google 로그인 쿠키를 찾지 못했어요. 웨일 · 크롬(또는 Safari)에서 gemini.google.com 에 로그인돼 있는지 확인하고, 키체인 허용 창이 뜨면 「허용」을 눌러 주세요")
             }
         }
         await install(found.map { (name: $0.name, value: $0.value) }, for: service)
@@ -219,6 +248,23 @@ final class WebSessionManager: NSObject, WKNavigationDelegate {
         }
         return json
     }
+
+    /// 로그인된 웹 세션으로 페이지를 열고, 그 페이지 안에서 script(비동기 JavaScript 본문)를 돌려 결과 글자를 돌려준다.
+    /// API 가 따로 없고 화면에만 값이 있는 경우(Gemini 사용량 페이지)에 쓴다
+    func readPage(_ service: WebService, url: URL, script: String) async throws -> String {
+        guard await Self.isLoggedIn(service) else {
+            throw UsageError("\(service.host) 웹 로그인이 안 돼 있어요")
+        }
+        let webView = pageViews[service] ?? Self.makeWebView()
+        webView.navigationDelegate = self
+        pageViews[service] = webView
+        try await load(webView, url: url)
+        let result = try await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient)
+        guard let text = result as? String else { throw UsageError("\(service.host) 페이지를 읽지 못했어요") }
+        return text
+    }
+
+    private var pageViews: [WebService: WKWebView] = [:]
 
     private func readyWebView(for service: WebService) async throws -> WKWebView {
         if let existing = webViews[service], !existing.isLoading, existing.url?.host == service.host {
@@ -379,6 +425,11 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKUIDelegate, WKN
             return """
             Chrome·웨일·Safari 등에서 chatgpt.com 에 이미 로그인돼 있으면 「브라우저에서 가져오기」만 누르면 돼요.
             직접 로그인하려면 아래 창을 쓰세요. Google 로그인이 막히면 「브라우저에서 가져오기」나 「세션 키 직접 붙여넣기」를 쓰세요.
+            """
+        case .gemini:
+            return """
+            웨일 · 크롬 · Safari 에서 gemini.google.com 에 이미 로그인돼 있으면 「브라우저에서 가져오기」만 누르면 돼요 (키체인 허용 창이 뜨면 「허용」).
+            Google 은 앱 안 창에서 로그인을 막는 경우가 많아요. 막히면 「브라우저에서 가져오기」를 쓰세요.
             """
         }
     }

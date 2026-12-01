@@ -6,7 +6,7 @@ extension ProviderID {
         switch self {
         case .claude: return [.cliAccount, .webLogin]
         case .codex: return [.cliAccount, .webLogin, .localFiles]
-        case .gemini: return [.cliAccount]
+        case .gemini: return [.cliAccount, .webLogin]
         }
     }
 
@@ -16,7 +16,7 @@ extension ProviderID {
         switch self {
         case .claude: return .claude
         case .codex: return .chatgpt
-        case .gemini: return nil
+        case .gemini: return .gemini
         }
     }
 
@@ -27,6 +27,7 @@ extension ProviderID {
         case (.gemini, .cliAccount): return "CLI 계정 (Gemini CLI)"
         case (.claude, .webLogin): return "웹 로그인 (claude.ai)"
         case (.codex, .webLogin): return "웹 로그인 (chatgpt.com)"
+        case (.gemini, .webLogin): return "웹 로그인 (gemini.google.com)"
         case (.codex, .localFiles): return "로컬 기록 (~/.codex/sessions)"
         default: return source.label
         }
@@ -39,7 +40,7 @@ extension ProviderID {
         case .codex:
             return "CLI 계정은 codex login 정보를, 웹 로그인은 브라우저의 chatgpt.com 쿠키를 가져오거나 앱 안에서 로그인해요. 로컬 기록은 마지막으로 Codex 를 쓴 시점의 값이에요."
         case .gemini:
-            return "Gemini CLI 의 Google 로그인 정보를 읽어요. 개인·AI Pro·Ultra 계정은 Google 정책상 지원되지 않을 수 있어요."
+            return "웹 로그인은 gemini.google.com 사용량 페이지의 5시간 · 주간 한도를 읽어요. 웨일 · 크롬 · Safari 에 로그인된 Google 쿠키를 가져오는 게 가장 쉬워요. CLI 계정은 Gemini CLI 로그인 정보를 읽는데, 개인 · AI Pro · Ultra 계정은 Google 정책상 안 될 수 있어요."
         }
     }
 }
@@ -72,6 +73,7 @@ enum ProviderRegistry {
         case (.codex, .webLogin): return try await CodexProvider.fetchWeb(web)
         case (.codex, .localFiles): return try await Task.detached { try CodexProvider.fetchLocal() }.value
         case (.gemini, .cliAccount): return try await GeminiProvider.fetchCLI()
+        case (.gemini, .webLogin): return try await GeminiProvider.fetchWeb(web)
         default: throw UsageError("이 서비스는 '\(source.label)' 방식을 지원하지 않아요")
         }
     }

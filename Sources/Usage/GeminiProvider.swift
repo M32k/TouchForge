@@ -242,3 +242,142 @@ enum GeminiProvider {
         return String(text[range])
     }
 }
+
+// MARK: - 웹 로그인 (gemini.google.com/usage)
+
+extension GeminiProvider {
+    static let usageURL = URL(string: "https://gemini.google.com/usage")!
+
+    /// 사용량 페이지에서 "현재 사용량"(5시간)과 "주간 한도" 칸을 찾아 글자를 돌려준다.
+    /// 칸은 data-testid="current-usage" / "weekly-usage" 로 표시돼 있다 (2026-12 기준)
+    static let usagePageScript = """
+    const pick = () => ({
+        current: document.querySelector('[data-testid="current-usage"]'),
+        weekly: document.querySelector('[data-testid="weekly-usage"]'),
+    });
+    for (let i = 0; i < 60; i++) {
+        const found = pick();
+        if (found.current || found.weekly) {
+            await new Promise(r => setTimeout(r, 300));
+            const again = pick();
+            const header = (document.querySelector('h1') || {}).parentElement;
+            return JSON.stringify({
+                current: again.current ? again.current.innerText : null,
+                weekly: again.weekly ? again.weekly.innerText : null,
+                header: header ? header.innerText : '',
+                page: location.host + location.pathname,
+            });
+        }
+        if (location.host.startsWith('accounts.')) break;
+        await new Promise(r => setTimeout(r, 250));
+    }
+    return JSON.stringify({ page: location.host + location.pathname, title: document.title });
+    """
+
+    @MainActor
+    static func fetchWeb(_ web: WebSessionManager) async throws -> ProviderSnapshot {
+        if await !WebSessionManager.isLoggedIn(.gemini) {
+            try await WebSessionManager.importFromBrowser(.gemini)
+        }
+        let text = try await web.readPage(.gemini, url: usageURL, script: usagePageScript)
+        guard let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else {
+            throw UsageError("Gemini 사용량 페이지를 읽지 못했어요")
+        }
+        let page = json["page"] as? String ?? ""
+        if page.hasPrefix("accounts.") {
+            throw UsageError("Google 로그인이 만료됐어요. 「브라우저에서 가져오기」를 다시 눌러 주세요")
+        }
+        var windows: [UsageWindow] = []
+        if let current = json["current"] as? String, let window = parseUsageCard(current, id: "five_hour", title: "5시간", minutes: 300) {
+            windows.append(window)
+        }
+        if let weekly = json["weekly"] as? String, let window = parseUsageCard(weekly, id: "weekly", title: "주간", minutes: 10_080) {
+            windows.append(window)
+        }
+        guard !windows.isEmpty else {
+            throw UsageError("Gemini 사용량 페이지에서 한도를 찾지 못했어요 (\(page))")
+        }
+        return ProviderSnapshot(
+            provider: .gemini, windows: windows, plan: planLabel(fromHeader: json["header"] as? String ?? ""),
+            account: nil, source: .webLogin, fetchedAt: Date(), error: nil
+        )
+    }
+
+    /// "현재 사용량\ninfo\n12% 사용됨\n오전 12:09에 초기화" 같은 칸 글자를 읽는다
+    static func parseUsageCard(_ text: String, id: String, title: String, minutes: Int, now: Date = Date()) -> UsageWindow? {
+        guard let percentText = firstMatch(#"(\d+(?:[.,]\d+)?)\s*%"#, in: text),
+              let percent = Double(percentText.replacingOccurrences(of: ",", with: ".")) else { return nil }
+        let resetLine = text.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { $0.contains("초기화") || $0.lowercased().contains("reset") }
+        return UsageWindow(
+            id: id, title: title, usedPercent: min(100, max(0, percent)),
+            resetsAt: resetLine.flatMap { parseResetTime($0, now: now) },
+            windowMinutes: minutes
+        )
+    }
+
+    /// "오전 12:09에 초기화" / "12월 8일 오후 6:09에 초기화" / "Resets at 12:09 AM" / "Resets Dec 8, 6:09 PM"
+    static func parseResetTime(_ line: String, now: Date = Date()) -> Date? {
+        let calendar = Calendar.current
+        var hour: Int?
+        var minute: Int?
+        var month: Int?
+        var day: Int?
+
+        let korean = try? NSRegularExpression(pattern: #"(?:(\d{1,2})월\s*(\d{1,2})일\s*)?(오전|오후)\s*(\d{1,2}):(\d{2})"#)
+        let english = try? NSRegularExpression(pattern: #"(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]"#)
+        let range = NSRange(line.startIndex..., in: line)
+        func group(_ match: NSTextCheckingResult, _ index: Int) -> String? {
+            guard let r = Range(match.range(at: index), in: line) else { return nil }
+            return String(line[r])
+        }
+        if let match = korean?.firstMatch(in: line, range: range) {
+            month = group(match, 1).flatMap(Int.init)
+            day = group(match, 2).flatMap(Int.init)
+            let pm = group(match, 3) == "오후"
+            guard let h = group(match, 4).flatMap(Int.init), let m = group(match, 5).flatMap(Int.init) else { return nil }
+            hour = (h % 12) + (pm ? 12 : 0)
+            minute = m
+        } else if let match = english?.firstMatch(in: line, range: range) {
+            if let name = group(match, 1)?.lowercased() {
+                let names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+                month = names.firstIndex(of: name).map { $0 + 1 }
+            }
+            day = group(match, 2).flatMap(Int.init)
+            let pm = group(match, 5)?.lowercased() == "p"
+            guard let h = group(match, 3).flatMap(Int.init), let m = group(match, 4).flatMap(Int.init) else { return nil }
+            hour = (h % 12) + (pm ? 12 : 0)
+            minute = m
+        } else {
+            return nil
+        }
+
+        var components = calendar.dateComponents([.year, .month, .day], from: now)
+        if let month, let day {
+            components.month = month
+            components.day = day
+        }
+        components.hour = hour
+        components.minute = minute
+        components.second = 0
+        guard var date = calendar.date(from: components) else { return nil }
+        // 날짜 없이 시각만 있으면 지난 시각은 다음 날, 날짜가 있는데 지났으면 다음 해
+        if date < now.addingTimeInterval(-60) {
+            if month == nil {
+                date = calendar.date(byAdding: .day, value: 1, to: date) ?? date
+            } else {
+                date = calendar.date(byAdding: .year, value: 1, to: date) ?? date
+            }
+        }
+        return date
+    }
+
+    /// 제목 옆 "PRO" / "ULTRA" / "PLUS" 표시
+    static func planLabel(fromHeader header: String) -> String? {
+        for (token, label) in [("ULTRA", "Ultra"), ("PRO", "Pro"), ("PLUS", "Plus")] {
+            if header.range(of: #"\b\#(token)\b"#, options: .regularExpression) != nil { return label }
+        }
+        return nil
+    }
+}
