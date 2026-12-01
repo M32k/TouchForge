@@ -116,6 +116,9 @@ enum ItemFactory {
         case "marquee":
             return makeMarquee(config, identifier: identifier)
 
+        case "nowplaying", "music", "now-playing":
+            return makeNowPlaying(config, identifier: identifier)
+
         case "space":
             let view = NSView(frame: .zero)
             return wrap(view, identifier, config, defaultWidth: 16)
@@ -241,6 +244,27 @@ enum ItemFactory {
             view.onTap = { ActionRunner.run(action) }
         }
         return wrap(view, identifier, config, widget: view, defaultWidth: 200)
+    }
+
+    // MARK: - 재생 중인 음악
+
+    static func makeNowPlaying(_ config: ItemConfig, identifier: NSTouchBarItem.Identifier) -> Built {
+        let view = NowPlayingView(frame: .zero)
+        view.style = NowPlayingView.Style(rawValue: (config.style ?? "full").lowercased()) ?? .full
+        view.format = config.format
+        if let text = config.text { view.placeholder = text }
+        view.onlyApp = config.app
+        view.speed = CGFloat(config.speed ?? 30)
+        view.font = .systemFont(ofSize: CGFloat(config.fontSize ?? 13), weight: .medium)
+        if let color = NSColor.fromHex(config.color) { view.textColor = color }
+        view.backgroundColor = NSColor.fromHex(config.bg)
+        // 기본: 누르면 재생/일시정지, 길게 누르면 다음 곡
+        let tap = config.action ?? ActionConfig(type: "media", key: "playPause")
+        let long = config.longAction ?? ActionConfig(type: "media", key: "next")
+        view.onTap = { ActionRunner.run(tap) }
+        view.onLongPress = { ActionRunner.run(long) }
+        let defaultWidth: CGFloat = view.style == .icon ? 32 : 220
+        return wrap(view, identifier, config, widget: view, defaultWidth: defaultWidth)
     }
 
     // MARK: - 공통
