@@ -27,7 +27,7 @@ struct UsageSettingsView: View {
             }
 
             Section {
-                Text("C = Claude, X = ChatGPT·Codex, G = Gemini CLI. 표시되는 %는 5시간(또는 첫 번째) 한도의 사용률이에요. 터치바에는 config.json 의 usage 위젯으로 나와요.")
+                Text("C = Claude, X = ChatGPT·Codex, G = Gemini CLI. 표시되는 %는 5시간(또는 첫 번째) 한도의 사용률이에요. 터치바에 어떻게 띄울지는 「터치바 구성」 탭의 구독 한도 아이템에서 바꿀 수 있어요.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
