@@ -36,6 +36,17 @@ struct NowPlayingInfo {
         return bundleID
     }
 
+    /// 브라우저 도우미 프로세스(예: com.google.Chrome.helper)면 본 앱 번들 ID 로 바꾼다
+    static func appBundleID(_ id: String) -> String {
+        var parts = id.split(separator: ".").map(String.init)
+        while parts.count > 2 {
+            let candidate = parts.joined(separator: ".")
+            if NSWorkspace.shared.urlForApplication(withBundleIdentifier: candidate) != nil { return candidate }
+            parts.removeLast()
+        }
+        return id
+    }
+
     /// osascript 가 돌려준 "상태\n제목\n가수\n앨범" 을 읽는다
     static func parseScriptOutput(_ output: String, source: String) -> NowPlayingInfo? {
         let lines = output.components(separatedBy: "\n")
@@ -46,15 +57,18 @@ struct NowPlayingInfo {
             artist: lines[2].trimmingCharacters(in: .whitespaces),
             album: lines.count > 3 ? lines[3].trimmingCharacters(in: .whitespaces) : "",
             isPlaying: state == "playing",
-            source: source
+            source: lines.count > 4 && !lines[4].trimmingCharacters(in: .whitespaces).isEmpty
+                ? appBundleID(lines[4].trimmingCharacters(in: .whitespaces)) : source
         )
         return info.isEmpty ? nil : info
     }
 }
 
-/// 재생 중인 곡을 찾아 위젯들에 알려 준다.
-/// 1) macOS 의 "지금 재생 중"(MediaRemote) — 브라우저(유튜브 등)까지 잡히지만 macOS 15.4 부터는 막혀 있을 수 있다
-/// 2) 음악 앱 · Spotify 에 AppleScript 로 직접 물어보기 — 켜져 있을 때만, 처음 한 번 "자동화" 허용 필요
+/// 재생 중인 곡을 찾아 위젯들에 알려 준다. 앞에서 찾으면 뒤는 묻지 않는다
+/// 1) macOS 의 "지금 재생 중"(MediaRemote)을 직접 읽기 — macOS 15.3 까지
+/// 2) 같은 정보를 osascript(JavaScript)로 읽기 — 15.4 부터 다른 앱은 막혔지만 시스템 osascript 는 읽을 수 있다.
+///    브라우저(유튜브 · 유튜브 뮤직 · 사운드클라우드 · 멜론 웹 등)에서 나오는 소리도 잡힌다
+/// 3) 음악 앱 · Spotify 에 AppleScript 로 직접 물어보기 — 켜져 있을 때만, 처음 한 번 "자동화" 허용 필요
 final class NowPlayingCenter {
     static let shared = NowPlayingCenter()
 
@@ -133,10 +147,52 @@ final class NowPlayingCenter {
                 return
             }
             self?.queue.async {
-                let scripted = NowPlayingCenter.askScriptableApps()
-                DispatchQueue.main.async { completion(scripted) }
+                let found = NowPlayingCenter.askSystemNowPlaying() ?? NowPlayingCenter.askScriptableApps()
+                DispatchQueue.main.async { completion(found) }
             }
         }
+    }
+
+    /// macOS "지금 재생 중" 정보를 시스템 osascript 로 읽는다 (macOS 15.4 이후에도 됨).
+    /// 앨범 아트는 이 방법으로는 안 와서 재생하는 앱 아이콘을 쓴다
+    static let systemNowPlayingScript = """
+    function run() {
+        $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load;
+        const request = $.NSClassFromString('MRNowPlayingRequest');
+        if (!request || request.isNil()) return '';
+        const item = request.localNowPlayingItem;
+        if (!item || item.isNil()) return '';
+        const info = item.nowPlayingInfo;
+        if (!info || info.isNil()) return '';
+        const read = (key) => {
+            const value = info.valueForKey(key);
+            if (!value || value.isNil()) return '';
+            const plain = ObjC.unwrap(value);
+            return plain === undefined || plain === null ? '' : String(plain).replace(/\\n/g, ' ');
+        };
+        let playing = Number(read('kMRMediaRemoteNowPlayingInfoPlaybackRate')) > 0;
+        try { if (read('kMRMediaRemoteNowPlayingInfoPlaybackRate') === '') playing = !!request.localIsPlaying; } catch (e) {}
+        let app = '';
+        try {
+            const client = request.localNowPlayingPlayerPath.client;
+            if (client && !client.isNil()) app = String(ObjC.unwrap(client.bundleIdentifier) || '');
+        } catch (e) {}
+        return [playing ? 'playing' : 'paused',
+                read('kMRMediaRemoteNowPlayingInfoTitle'),
+                read('kMRMediaRemoteNowPlayingInfoArtist'),
+                read('kMRMediaRemoteNowPlayingInfoAlbum'),
+                app].join('\\n');
+    }
+    """
+
+    /// 자체 점검용: 스크립트가 오류 없이 도는지
+    static func systemScriptRuns() -> Bool {
+        runOsascript(systemNowPlayingScript, language: "JavaScript") != nil
+    }
+
+    private static func askSystemNowPlaying() -> NowPlayingInfo? {
+        guard let output = runOsascript(systemNowPlayingScript, language: "JavaScript"), !output.isEmpty else { return nil }
+        return NowPlayingInfo.parseScriptOutput(output, source: "")
     }
 
     /// 켜져 있는 음악 앱 · Spotify 에 물어본다. 재생 중인 앱을 일시정지된 앱보다 앞에 둔다
@@ -160,10 +216,10 @@ final class NowPlayingCenter {
         return paused
     }
 
-    private static func runOsascript(_ script: String) -> String? {
+    private static func runOsascript(_ script: String, language: String = "AppleScript") -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", script]
+        process.arguments = ["-l", language, "-e", script]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
@@ -172,6 +228,7 @@ final class NowPlayingCenter {
         let deadline = Date().addingTimeInterval(3)
         while process.isRunning && Date() < deadline { usleep(50_000) }
         if process.isRunning { process.terminate(); return nil }
+        guard process.terminationStatus == 0 else { return nil }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
