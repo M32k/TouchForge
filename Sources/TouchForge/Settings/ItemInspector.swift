@@ -460,9 +460,14 @@ struct SliderRow: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text(value.map { "\(Int($0.rounded()))\(unit)" } ?? "자동")
-                    .font(.body.monospacedDigit())
-                    .foregroundStyle(value == nil ? Color.secondary : Color.primary)
+                if let value {
+                    Text("\(Int(value.rounded()))\(unit)")
+                        .font(.body.monospacedDigit())
+                } else if !allowsAuto {
+                    Text("\(Int(defaultValue.rounded()))\(unit)")
+                        .font(.body.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
                 if allowsAuto {
                     Toggle("자동", isOn: Binding(
                         get: { value == nil },
