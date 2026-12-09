@@ -24,6 +24,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - 앱 생명주기
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 부팅 시 자동 실행 · 꺼지면 다시 실행 준비, 응용 프로그램 폴더 밖이면 옮기기 안내
+        LoginItem.setUpOnLaunch()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            MainActor.assumeIsolated { LoginItem.offerMoveToApplications() }
+        }
         setupStatusItem()
         startUsage()
         ActionRunner.minimizeHandler = { [weak self] in
@@ -422,8 +427,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let trusted = ActionRunner.ensureAccessibility(prompt: false)
         addAction(menu, trusted ? "손쉬운 사용 권한 ✓" : "손쉬운 사용 권한 요청 (키 입력용)", #selector(requestAccessibility))
-        let loginItem = addAction(menu, "로그인 시 자동 실행", #selector(toggleLaunchAtLogin))
-        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        let loginState = LoginItem.state
+        let loginTitle = loginState == .needsApproval ? "로그인 시 자동 실행 (시스템 설정에서 허용 필요)" : "로그인 시 자동 실행 · 꺼지면 다시 실행"
+        let loginItem = addAction(menu, loginTitle, #selector(toggleLaunchAtLogin))
+        loginItem.state = LoginItem.isEnabled ? .on : .off
         menu.addItem(.separator())
 
         addAction(menu, "종료", #selector(quit), key: "q")
@@ -518,11 +525,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleLaunchAtLogin() {
+        if LoginItem.state == .needsApproval {
+            LoginItem.openSystemSettings()
+            return
+        }
         do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
+            if LoginItem.isEnabled {
+                try LoginItem.disable()
             } else {
-                try SMAppService.mainApp.register()
+                try LoginItem.enable()
+                if LoginItem.state == .needsApproval { LoginItem.openSystemSettings() }
             }
         } catch {
             showAlert(

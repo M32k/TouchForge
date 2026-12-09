@@ -15,6 +15,11 @@ if let index = arguments.firstIndex(of: "--render-bar"), index + 1 < arguments.c
     exit(MainActor.assumeIsolated { SelfTest.renderBars(to: arguments[index + 1]) })
 }
 
+// 이미 떠 있으면 하나만 남긴다 (launchd 가 띄운 쪽이 남는다)
+if !LoginItem.ensureSingleInstance() {
+    exit(0)
+}
+
 // 메뉴바 전용 앱 (Dock 아이콘 없음). Info.plist 의 LSUIElement 와 같은 효과.
 let app = NSApplication.shared
 let delegate = AppDelegate()
