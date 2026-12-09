@@ -72,6 +72,55 @@ private struct StatusBar: View {
 
 // MARK: - 일반
 
+/// 부팅 시 자동 실행 켜고 끄기
+struct LoginItemRow: View {
+    @State private var state = LoginItem.state
+    @State private var error: String?
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { state == .enabled || state == .enabledBasic }, set: { apply($0) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("부팅(로그인)할 때 자동 실행")
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if state == .needsApproval {
+            HStack {
+                Text("시스템 설정 → 일반 → 로그인 항목에서 TouchForge 를 허용해 주세요.").font(.caption)
+                Spacer()
+                Button("시스템 설정 열기") { LoginItem.openSystemSettings() }
+            }
+        }
+        if !LoginItem.isInApplicationsFolder {
+            Text("앱이 응용 프로그램 폴더에 없어요. 옮겨야 자동 실행이 제대로 돼요.").font(.caption).foregroundStyle(.orange)
+        }
+        if let error {
+            Text(error).font(.caption).foregroundStyle(.red)
+        }
+    }
+
+    private var detail: String {
+        switch state {
+        case .enabled: return "켜져 있어요. 메뉴의 「종료」 말고 오류로 꺼지면 맥이 바로 다시 실행해요."
+        case .enabledBasic: return "켜져 있어요 (로그인할 때만 실행)."
+        case .needsApproval: return "맥의 허용을 기다리고 있어요."
+        case .disabled: return "꺼져 있어요. 켜면 부팅할 때마다 뒤에서 자동으로 돌아요."
+        }
+    }
+
+    private func apply(_ on: Bool) {
+        do {
+            if on { try LoginItem.enable() } else { try LoginItem.disable() }
+            error = nil
+        } catch {
+            self.error = "바꾸지 못했어요: \(error.localizedDescription)"
+        }
+        state = LoginItem.state
+        if state == .needsApproval { LoginItem.openSystemSettings() }
+    }
+}
+
 struct GeneralTab: View {
     @ObservedObject var model: SettingsModel
     @State private var confirmReset = false
@@ -92,6 +141,10 @@ struct GeneralTab: View {
                 }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
+            }
+
+            Section("시작") {
+                LoginItemRow()
             }
 
             Section("어디를 바꾸면 되나요") {

@@ -84,6 +84,9 @@ enum SelfTest {
         print("[예전 설정 옮기기]")
         migrationChecks()
 
+        print("[부팅 시 자동 실행]")
+        loginItemChecks()
+
         print("[표시 방식별 구성]")
         layoutChecks()
 
@@ -91,6 +94,23 @@ enum SelfTest {
         geminiWebChecks()
 
         return finish()
+    }
+
+    @MainActor
+    private static func loginItemChecks() {
+        let url = LoginItem.bundledAgentPlist
+        guard let data = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+            check(false, "앱 안에 launchd 에이전트 설정이 들어 있다 (\(url.path))")
+            return
+        }
+        check(plist["Label"] as? String == LoginItem.agentLabel, "에이전트 이름이 앱과 맞다")
+        let program = plist["BundleProgram"] as? String ?? ""
+        check(FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL.appendingPathComponent(program).path), "에이전트가 실행할 파일이 앱 안에 있다 (\(program))")
+        check(plist["RunAtLoad"] as? Bool == true, "로그인하면 바로 실행")
+        check((plist["KeepAlive"] as? [String: Any])?["SuccessfulExit"] as? Bool == false, "오류로 꺼지면 다시 실행, 「종료」로 끄면 그대로")
+        check(plist["AbandonProcessGroup"] as? Bool == true, "자동 실행을 꺼도 지금 앱은 다시 열린다")
+        check(!LoginItem.launchedByAgent, "자체 점검은 launchd 로 실행된 게 아니다")
     }
 
     @MainActor
