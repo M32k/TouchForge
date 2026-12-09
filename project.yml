@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.6.1"
+    MARKETING_VERSION: "0.6.2"
     CURRENT_PROJECT_VERSION: "2"
     # 기본은 "Sign to Run Locally"(임시 서명). 위젯이 안 보이면 Xcode 에서 Team 을 고르세요.
     CODE_SIGN_STYLE: Manual
@@ -27,6 +27,12 @@ targets:
       - path: Sources/Usage
       - path: Sources/Shared
       - path: Support/Assets.xcassets
+      # 부팅 시 자동 실행 + 꺼지면 다시 실행 (launchd 에이전트, SMAppService.agent 로 등록)
+      - path: Support/LaunchAgents/com.m32k.TouchForge.agent.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchAgents
     dependencies:
       - target: TouchForgeWidget
         embed: true
