@@ -84,6 +84,9 @@ enum SelfTest {
         print("[예전 설정 옮기기]")
         migrationChecks()
 
+        print("[숫자 칸 폭 고정]")
+        stableWidthChecks()
+
         print("[부팅 시 자동 실행]")
         loginItemChecks()
 
@@ -94,6 +97,20 @@ enum SelfTest {
         geminiWebChecks()
 
         return finish()
+    }
+
+    @MainActor
+    private static func stableWidthChecks() {
+        for type in ["cpu", "memory", "battery"] {
+            let built = ItemFactory.make(ItemConfig(type: type), identifier: NSTouchBarItem.Identifier("selftest.\(type)"))
+            let view = (built.item as? NSCustomTouchBarItem)?.view
+            let width = view?.constraints.first { $0.firstAttribute == .width }?.constant ?? 0
+            check(width > 30, "\(type) 칸은 숫자가 바뀌어도 폭이 고정된다 (\(Int(width))pt)")
+            if type == "cpu", let button = view as? ActionButton {
+                let longest = ("CPU 100%" as NSString).size(withAttributes: [.font: button.textFont]).width
+                check(width >= longest, "CPU 100% 도 잘리지 않는 폭")
+            }
+        }
     }
 
     @MainActor
