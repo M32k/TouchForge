@@ -45,17 +45,27 @@ enum ItemFactory {
             let button = makeButton(config, bordered: false, monospaced: true, useTitle: false)
             return wrap(button, identifier, config, widget: ClockWidget(button: button, format: config.format, prefix: config.title))
 
+        // 숫자가 바뀌어도 폭이 흔들리지 않게, 가장 긴 글자에 맞춘 폭으로 고정한다.
+        // (폭이 바뀌면 터치바가 자리를 다시 나누면서 칸이 숨었다 나타났다 한다)
         case "battery":
             let button = makeButton(config, bordered: false, monospaced: true, useTitle: false)
-            return wrap(button, identifier, config, widget: BatteryWidget(button: button, interval: config.interval ?? 30, prefix: config.title))
+            let prefix = config.title.map { $0 + " " } ?? ""
+            return wrap(button, identifier, config, widget: BatteryWidget(button: button, interval: config.interval ?? 30, prefix: config.title),
+                        defaultWidth: stableWidth(button, "\(prefix)⚡︎100%"))
 
         case "cpu":
             let button = makeButton(config, bordered: false, monospaced: true, useTitle: false)
-            return wrap(button, identifier, config, widget: CPUWidget(button: button, interval: config.interval ?? 2, prefix: config.title ?? "CPU"))
+            let prefix = config.title ?? "CPU"
+            return wrap(button, identifier, config, widget: CPUWidget(button: button, interval: config.interval ?? 2, prefix: prefix),
+                        defaultWidth: stableWidth(button, prefix.isEmpty ? "100%" : "\(prefix) 100%"))
 
         case "memory", "ram":
             let button = makeButton(config, bordered: false, monospaced: true, useTitle: false)
-            return wrap(button, identifier, config, widget: MemoryWidget(button: button, interval: config.interval ?? 5, prefix: config.title ?? "RAM"))
+            let prefix = config.title ?? "RAM"
+            let totalGB = Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded())
+            let sample = "\(totalGB).9/\(totalGB)G"
+            return wrap(button, identifier, config, widget: MemoryWidget(button: button, interval: config.interval ?? 5, prefix: prefix),
+                        defaultWidth: stableWidth(button, prefix.isEmpty ? sample : "\(prefix) \(sample)"))
 
         case "weather":
             let button = makeButton(config, bordered: false, monospaced: false, useTitle: false)
@@ -268,6 +278,12 @@ enum ItemFactory {
     }
 
     // MARK: - 공통
+
+    /// 이 버튼 글꼴로 가장 긴 글자를 그렸을 때의 폭 (+ 좌우 여백)
+    static func stableWidth(_ button: ActionButton, _ longest: String) -> CGFloat {
+        let width = (longest as NSString).size(withAttributes: [.font: button.textFont]).width
+        return ceil(width) + 16
+    }
 
     private static func wrap(
         _ view: NSView,

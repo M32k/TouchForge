@@ -84,16 +84,40 @@ final class BatteryWidget: TimedWidget {
 // MARK: - CPU
 
 final class CPUWidget: TimedWidget {
-    private var lastTicks: SystemStats.CPUTicks?
+    /// 앱을 바꿔 터치바를 다시 그려도 바로 숫자가 나오게, 마지막 측정값을 모든 CPU 칸이 함께 쓴다
+    private static var shared: (ticks: SystemStats.CPUTicks, at: Date)?
+    private static var lastPercent: Double?
 
     override func update() {
-        guard let ticks = SystemStats.cpuTicks() else { return }
-        defer { self.lastTicks = ticks }
-        guard let lastTicks else {
-            show("—")
+        guard let ticks = SystemStats.cpuTicks() else {
+            if let percent = Self.lastPercent { display(percent) }
             return
         }
-        let percent = SystemStats.cpuPercent(from: lastTicks, to: ticks)
+        let now = Date()
+        guard let previous = Self.shared else {
+            // 처음 한 번은 비교할 값이 없어서 0.5초 뒤 다시 잰다
+            Self.shared = (ticks, now)
+            show("—")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.update() }
+            return
+        }
+        let elapsed = now.timeIntervalSince(previous.at)
+        // 너무 짧은 간격이면 틱 차이가 거의 없어 0% 로 튀므로 앞 값을 그대로 쓴다 (기준점은 그대로 둔다)
+        if elapsed < 0.2, let percent = Self.lastPercent {
+            display(percent)
+            return
+        }
+        let percent = SystemStats.cpuPercent(from: previous.ticks, to: ticks)
+        Self.shared = (ticks, now)
+        Self.lastPercent = percent
+        display(percent)
+        // 오래 쉬었다 다시 그린 경우(긴 평균값)면 1초 뒤 한 번 더 재서 지금 값으로 맞춘다
+        if elapsed > 10 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.update() }
+        }
+    }
+
+    private func display(_ percent: Double) {
         let color: NSColor? = percent >= 80 ? .systemRed : nil
         show(String(format: "%.0f%%", percent), color: color)
     }
