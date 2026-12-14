@@ -84,6 +84,12 @@ enum SelfTest {
         print("[예전 설정 옮기기]")
         migrationChecks()
 
+        print("[추가 메뉴의 모든 아이템 만들기]")
+        allItemsChecks()
+
+        print("[모든 버튼 동작 실행]")
+        allActionsChecks()
+
         print("[숫자 칸 폭 고정]")
         stableWidthChecks()
 
@@ -97,6 +103,98 @@ enum SelfTest {
         geminiWebChecks()
 
         return finish()
+    }
+
+    /// 설정 → 아이템 추가 메뉴에 나오는 모든 종류를 실제 터치바 아이템으로 만들고, 위젯을 켰다 끈다
+    @MainActor
+    private static func allItemsChecks() {
+        let controllerOnly: Set<ItemCatalog.Kind> = [.flexibleSpace, .defaults]   // 터치바 쪽에서 처리하는 자리 표시
+        for kind in ItemCatalog.Kind.allCases where !controllerOnly.contains(kind) {
+            for leftArea in [true, false] {
+                let config = kind.makeItem(forLeftArea: leftArea)
+                let built = ItemFactory.make(config, identifier: NSTouchBarItem.Identifier("selftest.all.\(kind.rawValue).\(leftArea)"))
+                let view = (built.item as? NSCustomTouchBarItem)?.view
+                let title = (view as? NSButton)?.attributedTitle.string ?? ""
+                let place = leftArea ? "왼쪽" : "컨트롤 스트립"
+                check(view != nil && !title.contains("알 수 없는"), "「\(kind.title)」 아이템을 만든다 (\(place))")
+                if let widget = built.widget {
+                    widget.start()
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                    widget.stop()
+                }
+                if let action = config.action {
+                    check(ItemCatalog.ActionKind.from(action) != .none, "「\(kind.title)」 기본 동작(\(action.type))을 실행기가 안다")
+                }
+            }
+        }
+        // 예시 모음 · 음악 세트 · 개발 도구 바로가기도 모두 만들어진다
+        let extras = ItemCatalog.exampleItems() + ItemCatalog.musicItems() + ItemCatalog.installedDevApps().prefix(5).map { ItemCatalog.appItem($0.id) }
+        let broken = extras.filter { config in
+            let built = ItemFactory.make(config, identifier: NSTouchBarItem.Identifier("selftest.extra"))
+            let title = ((built.item as? NSCustomTouchBarItem)?.view as? NSButton)?.attributedTitle.string ?? ""
+            return (built.item as? NSCustomTouchBarItem)?.view == nil || title.contains("알 수 없는")
+        }
+        check(broken.isEmpty, "예시 모음 · 음악 세트 · 개발 도구 바로가기 \(extras.count)개를 모두 만든다")
+    }
+
+    /// 버튼 동작을 빌드 서버에서 실제로 실행해 본다.
+    /// 키 입력 · 미디어 키는 손쉬운 사용 권한이 있어야 해서 실제로 보내지는 않고, 이름 → 키코드 변환까지 확인한다
+    @MainActor
+    private static func allActionsChecks() {
+        // 앱 실행: 계산기를 실제로 열었다 닫는다
+        let calculator = "com.apple.calculator"
+        check(ActionRunner.appURL(calculator) != nil && ActionRunner.appURL("/System/Applications/Calculator.app") != nil, "앱 실행: 번들 ID · 경로로 앱을 찾는다")
+        ActionRunner.run(ActionConfig(type: "launch", app: calculator))
+        var launched: NSRunningApplication?
+        let launchDeadline = Date().addingTimeInterval(15)
+        while launched == nil && Date() < launchDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            launched = NSRunningApplication.runningApplications(withBundleIdentifier: calculator).first
+        }
+        check(launched != nil, "앱 실행: 실제로 계산기가 열린다")
+        launched?.terminate()
+
+        // 셸 명령: 실제로 실행하고 결과를 받는다
+        var shellOutput: String?
+        Shell.run("echo TouchForge-$((1+1))") { shellOutput = $0 }
+        let shellDeadline = Date().addingTimeInterval(10)
+        while shellOutput == nil && Date() < shellDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        check(shellOutput == "TouchForge-2", "셸 명령: 실제로 실행되고 결과를 받는다")
+
+        // AppleScript: 실제로 실행한다
+        check(ActionRunner.runAppleScript("return \"ok \" & (1 + 1)") == "ok 2", "AppleScript: 실제로 실행되고 결과를 받는다")
+        check(ActionRunner.runAppleScript("this is not applescript") == nil, "AppleScript: 틀린 스크립트는 오류로 알려 준다")
+
+        // URL · 파일 열기: 주소 해석
+        check(ActionRunner.resolveOpenURL("https://github.com/M32k/TouchForge")?.host == "github.com", "URL 열기: 웹 주소")
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        check(ActionRunner.resolveOpenURL("~/Desktop")?.path == home + "/Desktop", "URL 열기: ~/ 경로를 파일로 연다")
+        check(ActionRunner.resolveOpenURL("x-apple.systempreferences:com.apple.preference.security")?.scheme == "x-apple.systempreferences", "URL 열기: 시스템 설정 주소(:// 없는 주소)")
+        check(ActionRunner.resolveOpenURL("mailto:test@example.com")?.scheme == "mailto", "URL 열기: mailto 주소")
+        check(ActionRunner.resolveOpenURL("/Applications")?.isFileURL == true, "URL 열기: / 로 시작하는 폴더 경로")
+
+        // 단축키: 설정 창 목록의 모든 키 · 조합키가 키코드로 바뀐다
+        let missingKeys = ItemCatalog.keyNames.filter { ActionRunner.keyCode(ActionConfig(type: "key", key: $0)) == nil }
+        check(missingKeys.isEmpty, "단축키: 목록의 키 \(ItemCatalog.keyNames.count)개 모두 키코드가 있다")
+        check(ItemCatalog.modifiers.allSatisfy { ActionRunner.modifierFlag($0.id) != nil }, "단축키: ⌘ ⇧ ⌥ ⌃ fn 조합키를 안다")
+        check(ActionRunner.keyCode(ActionConfig(type: "key", key: "ESC")) == 53, "단축키: 대소문자 상관없이 키 이름을 안다")
+
+        // 미디어 · 밝기 키: 목록의 모든 키
+        check(ItemCatalog.mediaKeys.allSatisfy { ActionRunner.isKnownMediaKey($0.id) }, "미디어 · 밝기 키: 목록의 \(ItemCatalog.mediaKeys.count)개 모두 보낼 수 있다")
+
+        // 터치바 접기 · 구독 한도 펼치기 · 새로고침: 앱 쪽 동작이 불린다
+        var called: [String] = []
+        let saved = (ActionRunner.minimizeHandler, ActionRunner.usageHandler, ActionRunner.usageRefreshHandler)
+        ActionRunner.minimizeHandler = { called.append("minimize") }
+        ActionRunner.usageHandler = { called.append("usage") }
+        ActionRunner.usageRefreshHandler = { called.append("usageRefresh") }
+        for type in ["minimize", "usage", "usageRefresh"] { ActionRunner.run(ActionConfig(type: type)) }
+        (ActionRunner.minimizeHandler, ActionRunner.usageHandler, ActionRunner.usageRefreshHandler) = saved
+        check(called == ["minimize", "usage", "usageRefresh"], "터치바 접기 · 구독 한도 펼치기 · 새로고침 동작이 불린다")
+
+        // 설정 창의 동작 목록이 모두 실행기에 있는 종류
+        let knownTypes: Set<String> = ["launch", "key", "media", "url", "shell", "applescript", "minimize", "usage", "usagerefresh"]
+        check(ItemCatalog.ActionKind.allCases.filter { $0 != .none }.allSatisfy { knownTypes.contains($0.rawValue.lowercased()) }, "설정 창의 동작 \(ItemCatalog.ActionKind.allCases.count - 1)가지를 모두 실행할 수 있다")
     }
 
     @MainActor
@@ -658,6 +756,22 @@ enum SelfTest {
         return saved == scenes.count ? 0 : 1
     }
 
+    /// 아이템 추가 메뉴의 모든 종류를 두 줄로 나눠 그린다 (빨간 "알 수 없는" 칸이 없어야 한다)
+    static func allKindsRow(part: Int) -> [ItemConfig] {
+        let kinds = ItemCatalog.Kind.allCases.filter { !([.flexibleSpace, .defaults, .space, .close, .escape] as [ItemCatalog.Kind]).contains($0) }
+        let half = (kinds.count + 1) / 2
+        let slice = part == 0 ? Array(kinds.prefix(half)) : Array(kinds.dropFirst(half))
+        var items: [ItemConfig] = []
+        for kind in slice {
+            var item = kind.makeItem(forLeftArea: true)
+            if kind == .nowPlaying || kind == .marquee { item.width = 150 }
+            if kind == .usage { item.style = "bars" }
+            items.append(item)
+        }
+        if part == 1 { items += [ItemConfig(type: "space"), ItemCatalog.Kind.escape.makeItem(forLeftArea: true), ItemCatalog.Kind.close.makeItem(forLeftArea: true)] }
+        return items
+    }
+
     /// 화면 캡처용 예시 곡 (앨범 아트는 그라데이션으로 만든다)
     static func sampleNowPlaying() -> NowPlayingInfo {
         let side: CGFloat = 64
@@ -776,6 +890,8 @@ enum SelfTest {
             ("6-개발도구-바로가기", Array(ItemCatalog.installedDevApps().prefix(16)).map { ItemCatalog.appItem($0.id) }
                 + [ItemConfig(type: "flexibleSpace"), ItemConfig(type: "close")]),
             ("7-크기-조절", sizeDemoItems()),
+            ("9-모든-아이템-1", allKindsRow(part: 0)),
+            ("9-모든-아이템-2", allKindsRow(part: 1)),
             ("8-재생중인-음악", {
                 var text = ItemCatalog.Kind.nowPlaying.makeItem(forLeftArea: true)
                 text.style = "text"
