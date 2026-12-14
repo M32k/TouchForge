@@ -36,14 +36,14 @@ enum ActionRunner {
 
     // MARK: 앱 실행
 
+    /// 번들 ID 또는 .app 경로 → 앱 위치
+    static func appURL(_ app: String) -> URL? {
+        if app.contains("/") { return ConfigPaths.resolve(app) }
+        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: app)
+    }
+
     static func launch(_ app: String) {
-        let url: URL?
-        if app.contains("/") {
-            url = ConfigPaths.resolve(app)
-        } else {
-            url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app)
-        }
-        guard let appURL = url else {
+        guard let appURL = appURL(app) else {
             Log.error("앱을 찾지 못함: \(app)")
             return
         }
@@ -54,20 +54,55 @@ enum ActionRunner {
         }
     }
 
-    static func openURL(_ raw: String) {
-        let url: URL?
-        if raw.contains("://") {
-            url = URL(string: raw)
-        } else {
-            url = ConfigPaths.resolve(raw)
+    /// "https://…" · "mailto:…" · "x-apple.systempreferences:…" 같은 주소, 또는 파일 경로(~/ 가능) → 열 URL
+    static func resolveOpenURL(_ raw: String) -> URL? {
+        let text = raw.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return nil }
+        // "글자:" 로 시작하면 주소 (파일 경로는 / 나 ~ 로 시작하거나 : 가 없다)
+        if !text.hasPrefix("/"), !text.hasPrefix("~"),
+           text.range(of: #"^[A-Za-z][A-Za-z0-9+.\-]*:"#, options: .regularExpression) != nil {
+            return URL(string: text) ?? text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URL.init(string:))
         }
-        if let url { NSWorkspace.shared.open(url) }
+        return ConfigPaths.resolve(text)
     }
 
-    static func runAppleScript(_ source: String) {
+    static func openURL(_ raw: String) {
+        guard let url = resolveOpenURL(raw) else {
+            Log.error("열 수 없는 주소: \(raw)")
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// 실행 결과 글자 (오류면 nil)
+    @discardableResult
+    static func runAppleScript(_ source: String) -> String? {
         var error: NSDictionary?
-        NSAppleScript(source: source)?.executeAndReturnError(&error)
-        if let error { Log.error("AppleScript 오류: \(error)") }
+        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+        if let error {
+            Log.error("AppleScript 오류: \(error)")
+            return nil
+        }
+        return result?.stringValue ?? ""
+    }
+
+    /// 키 이름(또는 keyCode) → 가상 키코드
+    static func keyCode(_ action: ActionConfig) -> UInt16? {
+        if let keyCode = action.keyCode { return keyCode }
+        guard let name = action.key?.lowercased() else { return nil }
+        return KeyCodes.map[name]
+    }
+
+    /// 조합키 이름 → 플래그 (모르는 이름이면 nil)
+    static func modifierFlag(_ name: String) -> CGEventFlags? {
+        switch name.lowercased() {
+        case "cmd", "command", "⌘": return .maskCommand
+        case "shift", "⇧": return .maskShift
+        case "option", "opt", "alt", "⌥": return .maskAlternate
+        case "control", "ctrl", "⌃": return .maskControl
+        case "fn", "function": return .maskSecondaryFn
+        default: return nil
+        }
     }
 
     // MARK: 키 입력 (손쉬운 사용 권한 필요)
@@ -83,25 +118,17 @@ enum ActionRunner {
             Log.error("손쉬운 사용 권한이 없어 키 입력을 보낼 수 없습니다.")
             return
         }
-        let code: UInt16
-        if let keyCode = action.keyCode {
-            code = keyCode
-        } else if let name = action.key?.lowercased(), let mapped = KeyCodes.map[name] {
-            code = mapped
-        } else {
+        guard let code = keyCode(action) else {
             Log.error("알 수 없는 키: \(action.key ?? "nil")")
             return
         }
 
         var flags = CGEventFlags()
         for modifier in action.modifiers ?? [] {
-            switch modifier.lowercased() {
-            case "cmd", "command", "⌘": flags.insert(.maskCommand)
-            case "shift", "⇧": flags.insert(.maskShift)
-            case "option", "opt", "alt", "⌥": flags.insert(.maskAlternate)
-            case "control", "ctrl", "⌃": flags.insert(.maskControl)
-            case "fn", "function": flags.insert(.maskSecondaryFn)
-            default: Log.error("알 수 없는 modifier: \(modifier)")
+            if let flag = modifierFlag(modifier) {
+                flags.insert(flag)
+            } else {
+                Log.error("알 수 없는 modifier: \(modifier)")
             }
         }
 
