@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # 인텔 맥(터치바 맥북과 같은 x86_64)에서 빌드 · 검사. arm64 서버가 부족할 때도 이쪽은 비교적 여유가 있다
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
