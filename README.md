@@ -229,7 +229,7 @@ ChatGPT·Codex 도 똑같이 CLI 계정(`codex login`) → 웹 로그인(Google 
 | `key` | `{ "type": "key", "key": "t", "modifiers": ["cmd", "shift"] }` |
 | `media` | `{ "type": "media", "key": "volumeUp" }` |
 | `shell` | `{ "type": "shell", "command": "open ~/Downloads" }` |
-| `url` | `{ "type": "url", "url": "https://velog.io" }` |
+| `url` | `{ "type": "url", "url": "https://velog.io" }` — `mailto:…`, `x-apple.systempreferences:…` 처럼 `://` 없는 주소와 `~/Desktop` 같은 파일 · 폴더 경로도 돼요 |
 | `applescript` | `{ "type": "applescript", "source": "tell application \"Music\" to playpause" }` |
 | `minimize` | 우리 터치바 접기 |
 | `usage` | 터치바에 구독 한도 상세 펼치기 |
@@ -241,6 +241,7 @@ ChatGPT·Codex 도 똑같이 CLI 계정(`codex login`) → 웹 로그인(Google 
 
 ## 문제 해결
 
+- **URL · 파일 열기 버튼이 `mailto:` 나 시스템 설정 주소를 못 엶**: v0.6.3 까지는 `://` 가 없는 주소를 파일 경로로 착각했어요. v0.6.4 에서 고쳤어요
 - **CPU 칸이 "CPU —" · "CPU" 로만 뜨거나 숨었다 나타남**: v0.6.2 까지는 숫자 길이에 따라 칸 폭이 바뀌어, 자리가 빠듯하면 칸이 숨거나 숫자가 잘렸고, 터치바를 다시 그릴 때마다 2초 동안 "—" 가 떴어요. v0.6.3 부터 CPU · 메모리 · 배터리 칸은 폭을 고정하고, CPU 값은 이어 써서 다시 그려도 바로 숫자가 나와요
 - **터치바 열기를 눌러야 커스텀이 보임 / 컨트롤 스트립에 시계만 보임**: 예전 버전의 기본값인 "컨트롤 스트립에만" 모드예요. v0.5.1 부터는 처음 실행할 때 한 번 "왼쪽 빈 칸" 모드로 저절로 바꿔요(예전 설정은 `config.backup.json`). 직접 바꾸려면 설정 → 일반 → 표시 방식
 - **터치바가 안 바뀜**: 메뉴바 아이콘 → 터치바 보이기. 그래도 안 되면 앱 종료 후 다시 실행
@@ -264,9 +265,9 @@ scripts/build-app.sh         빌드 스크립트
 
 ### 자체 검사
 
-빌드할 때마다 GitHub Actions(macOS)에서 두 가지를 돌려요.
+빌드할 때마다 GitHub Actions 의 인텔 맥(`macos-15-intel`, 터치바 맥북과 같은 x86_64)에서 아래를 돌려요.
 
-- `TouchForge --selftest` — 설정 창에서 바꾼 값을 `config.json` 에 저장했다 다시 읽어도 모든 항목(버튼 동작, 보조 키, 색, 예외 앱 순서, 앱 프리셋 등)이 그대로인지, 추가 · 삭제 · 순서 바꾸기 · 표시 방식 전환이 맞게 저장되는지 검사. 하나라도 틀리면 빌드 실패.
+- `TouchForge --selftest` — 설정 창에서 바꾼 값을 `config.json` 에 저장했다 다시 읽어도 모든 항목(버튼 동작, 보조 키, 색, 예외 앱 순서, 앱 프리셋 등)이 그대로인지, 추가 · 삭제 · 순서 바꾸기 · 표시 방식 전환이 맞게 저장되는지 검사. 아이템 추가 메뉴의 **모든 종류를 실제 터치바 아이템으로 만들어 보고**, 버튼 동작은 **실제로 실행**(계산기 열기, 셸 명령, AppleScript, 주소 해석, 터치바 접기 · 구독 한도)해요. 단축키 · 미디어 키는 손쉬운 사용 권한이 필요해 목록의 모든 키가 키코드로 바뀌는지까지 봐요. 하나라도 틀리면 빌드 실패(지금 179개).
 - `TouchForge --snapshot <폴더>` — 설정 창을 실제로 그려 PNG 로 저장.
 - `TouchForge --render-bar <폴더>` — 터치바 아이템(구독 한도, 시계, 배터리, CPU, 메모리, 날씨, 주식, 셸 명령, 버튼, GIF, 흐르는 글자)을 실제 위젯 코드로 만들어 터치바 크기로 그려 저장. 구독 한도만 예시 값이에요.
 
